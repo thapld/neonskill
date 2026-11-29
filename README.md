@@ -1,11 +1,28 @@
 # neonskill
 
-Bộ **9 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`).
+Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+
+---
+
+## Điểm mới nổi bật ở v2.6.0
+
+`v2.6.0` chia rõ làm **2 lớp** để giữ workflow hàng ngày gọn nhẹ nhưng vẫn sẵn sàng cho các đội làm **AI agent products**:
+
+1. **Layer 1 — Nâng cấp gọn nhẹ cho workflow hàng ngày**:
+   - **Scout Phase 0 (`Hydrogen · low` / `flash`)** trong `neon-plan` & `neon-teamwork`: tìm kiếm diện rộng trước khi nạp vào `Neon · HIGH`, chỉ trả về `path:line` và đoạn trích ngắn.
+   - **Antigravity App Quirks** trong `neon-plan` & `neon-teamwork`: chọn rõ **HIGH** cho Neon khi lập kế hoạch/review (vì mặc định app có thể là `medium`), thêm *"Verify the final result yourself before reporting done."* khi chạy Orchestrator đơn luồng trên Hydrogen, kiểm tra `/usage` trước wave lớn, gom tool result nhỏ (tránh `< ~2,050`-token tail re-billing), không cắt lịch sử sớm (giữ 95% implicit caching), và nhớ worker bị dừng vì quota sẽ không tự chạy tiếp khi quota hồi.
+   - **Gemini 4 Neon API & Security Note** trong `neon-init`: khi app gọi Gemini API trực tiếp, đặt `max_output_tokens >= 65536`, dùng `background=True` + HTTP timeout `>= 15m` cho output `>64K`, chỉ gắn `thoughtSignature` ở `functionCall` song song đầu tiên, và cảnh giác các repo giả mạo *"free unlimited Neon API"* hay PDF *"Google Swarm Blueprint"*.
+   - **`LESSON:` & `Untouched & Why`** trong `neon-review`, `@verifier` và `neon-ship`: gắn 1 dòng `LESSON: <mechanism>` khi `REJECT` để `/learn` hoặc `@scribe` lưu bài học sạch sẽ, đồng thời giải thích phần cố tình không đụng (`Untouched & Why` / `What I didn't touch & why`) trong `REVIEW.md` và Draft PR.
+2. **Layer 2 — Skill opt-in `neon-eval` (Skill thứ 10)**:
+   - Dành riêng cho **AI agent products**, workflow lặp lại nhiều bước, hoặc repo muốn có **lifecycle hooks** (`.agents/hooks.json`), **reflective memory** (`team/lessons.md`, `team/failures.jsonl`), **tool trajectory logging**, và **golden A/B evals** (`evals/golden/*.md` + `evals/run_golden.py`) + **weekly tuning loop** (`critic`, `scribe`, `grader`).
+   - **Hoàn toàn opt-in**: không tự đổ `team/`, `evals/`, hay `hooks.json` vào các repo app thông thường trừ khi bạn gọi `/neon-eval` hoặc yêu cầu thiết lập.
+
+---
 
 ## Tổng quan quy trình
 
 ```text
-[neon-cleanup] ──▶ neon-init ──▶ neon-plan (Explore + Adaptive Grill / /grill-me + Mode Routing)
+[neon-cleanup] ──▶ neon-init ──▶ neon-plan (Scout + Adaptive Grill / /grill-me + Mode Routing)
                                      │
                          ┌───────────┼───────────────────┐
                          ▼           ▼                   ▼
@@ -19,6 +36,9 @@ Bộ **9 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) chuẩn
                           ┌──────────┴────┐     │  2-strike check SPEC + /boost)
                           ▼ (0 sev 1-2)   ▼     │
                       neon-ship       neon-fix ─┘
+                          │
+                          ▼ (tùy chọn cho AI agent / eval repos)
+                      neon-eval (hooks · team/lessons.md · golden A/B loop)
 
   * Gần chạm 512K context / limit 5h: /compact hoặc neon-handoff
 ```
@@ -35,7 +55,7 @@ Hoặc dùng URL `git+https`:
 ```bash
 npx git+https://github.com/thapld/neonskill.git --global
 ```
-*(Cài toàn bộ 9 skill vào `~/.gemini/config/skills/neon-*` và `@verifier` vào `~/.gemini/config/agents/verifier.md`.)*
+*(Cài toàn bộ 10 skill vào `~/.gemini/config/skills/neon-*` và `@verifier` vào `~/.gemini/config/agents/verifier.md`.)*
 
 ### 2. Cài cho Orca (dùng chung cho Claude, Codex, Antigravity, Gemini, Hermes...)
 ```bash
@@ -59,7 +79,7 @@ npx github:thapld/neonskill --project /duong/dan/toi/repo
 
 ### 4. Các tùy chọn `npx` khác
 ```bash
-npx github:thapld/neonskill --list                             # Liệt kê 9 skill & agent đi kèm
+npx github:thapld/neonskill --list                             # Liệt kê 10 skill & agent đi kèm
 npx github:thapld/neonskill --only=neon-init,neon-plan         # Chỉ cài/gỡ vài skill cụ thể (không đụng verifier.md)
 npx github:thapld/neonskill --no-agents                        # Chỉ cài/gỡ skills, bỏ qua agents/verifier.md
 npx github:thapld/neonskill --dry-run --target all             # Xem trước đường dẫn cài/gỡ, không ghi file
@@ -98,24 +118,25 @@ npx --yes github:thapld/neonskill#main --update
 ```
 > Nếu thư mục đích đang dùng `--symlink`, `./install.sh --update` sẽ tự giữ nguyên symlink (dùng `--copy` nếu muốn chuyển sang bản copy).
 
-> **Nâng cấp `AGENTS.md` trong repo cũ:** Sau khi cập nhật skill, chạy lại `/neon-init` trong repo bất kỳ — `neon-init` sẽ tự audit `AGENTS.md` hiện có theo chuẩn mới nhất (kiểm tra **Test & Scratch Hygiene**, **Autonomy Gates**, **Prompt Injection Defense**, **Tool & Isolation Hygiene**, và lọc timestamp/TODO gây mất implicit caching) rồi đề xuất diff tối thiểu mà không ghi đè rule riêng của repo.
+> **Nâng cấp `AGENTS.md` trong repo cũ:** Sau khi cập nhật skill, chạy lại `/neon-init` trong repo bất kỳ — `neon-init` sẽ tự audit `AGENTS.md` hiện có theo chuẩn mới nhất (kiểm tra **Test & Scratch Hygiene**, **Autonomy Gates**, **Prompt Injection Defense**, **Tool & Isolation Hygiene**, **Gemini 4 Neon API & Security note**, và lọc timestamp/TODO gây mất implicit caching) rồi đề xuất diff tối thiểu mà không ghi đè rule riêng của repo.
 
 ---
 
-## Danh sách 9 Skill
+## Danh sách 10 Skill + `@verifier`
 
 | Skill | Vai trò | Model & Thinking khuyến nghị |
 | :--- | :--- | :--- |
 | `neon-cleanup` | Audit read-only rác agent/tài liệu rải rác/test lạc chỗ, lập plan 3 nhóm chờ duyệt và chuẩn hóa vệ sinh trước `neon-init` | Gemini 4 Neon · `HIGH` |
-| `neon-init` | Khởi tạo `AGENTS.md` (tĩnh, auto-load), `DECISIONS.md` và gợi ý `.gitignore` | Gemini 4 Neon · `HIGH` |
-| `neon-plan` | Lập `10-line Codebase Map`, **Adaptive Grill** trước khi viết `SPEC.md`, chọn mode chạy | Gemini 4 Neon · `HIGH` |
+| `neon-init` | Khởi tạo `AGENTS.md` (tĩnh, auto-load), `DECISIONS.md`, API/security hygiene & gợi ý `.gitignore` | Gemini 4 Neon · `HIGH` |
+| `neon-plan` | Scout Phase 0, `10-line Codebase Map`, **Adaptive Grill** trước khi viết `SPEC.md`, Antigravity Quirks & chọn mode chạy | Gemini 4 Neon · `HIGH` |
 | `neon-slice` | Thực thi 1 slice trong worktree: Zero-Stub, cấm nới test, hỗ trợ Orca status/browser, gợi ý `/goal` & `/boost` | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
-| `neon-teamwork` | Chọn đúng engine: `/teamwork`, native `swarm`, **Orca `orchestration`**, hoặc T3 Code `delegate_task` | Coordinator: Neon `HIGH` · Workers: Hydrogen |
-| `neon-review` | Mở file test đầu tiên, kiểm tra diff đã commit + chưa commit, dán ≥ 20 dòng cuối `<TEST_CMD>` | Gemini 4 Neon · `HIGH` (nâng `XHIGH` nếu fail/rủi ro cao) |
+| `neon-teamwork` | Chọn đúng engine: `/teamwork`, native `swarm`, **Orca `orchestration`**, hoặc T3 Code `delegate_task` + tối ưu batching/caching | Coordinator: Neon `HIGH` · Workers: Hydrogen |
+| `neon-review` | Mở file test đầu tiên, kiểm tra diff đã commit + chưa commit, dán ≥ 20 dòng cuối `<TEST_CMD>`, xuất `Untouched & Why` + `LESSON:` | Gemini 4 Neon · `HIGH` (nâng `XHIGH` nếu fail/rủi ro cao) |
 | `neon-fix` | Sửa lỗi severity 1–2 test-first, có 2-strike plan-check + leo thang `/boost` và hard cap 3 vòng | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
-| `neon-ship` | Lọc file tạm, chốt docs, mở Draft PR, tự link PR (T3 Code `link_pull_request` / Orca `worktree set --pr`) | Gemini 4 Hydrogen · `LOW`/`MEDIUM` |
+| `neon-ship` | Lọc file tạm, chốt docs, mở Draft PR (`Merge-Danger Call` + `What I didn't touch & why`), tự link PR & gợi ý `IMPROVE` (`LESSON:` / `/learn`) | Gemini 4 Hydrogen · `LOW`/`MEDIUM` |
 | `neon-handoff` | Lưu trạng thái & blockers vào `HANDOFF.md`, hoặc hướng dẫn Orca full handoff | Main thread / Coordinator |
-| `@verifier` (`agents/verifier.md`) | Subagent read-only cho `/swarm`: mở file test đầu tiên, đối chiếu `file:line`, chạy `<TEST_CMD>` và dán ≥ 20 dòng output trước khi kết luận `PASS`/`REJECT` | Context mới (`workspace: "inherit"`, khác model worker) |
+| `neon-eval` *(opt-in)* | Thiết lập `.agents/hooks.json`, reflective memory (`team/lessons.md`), tool trajectory log & golden A/B evals + weekly tuning | Gemini 4 Neon · `HIGH` |
+| `@verifier` (`agents/verifier.md`) | Subagent read-only cho `/swarm`: mở file test đầu tiên, đối chiếu `file:line`, chạy `<TEST_CMD>`, xuất `Untouched & Why` + `LESSON:` trước khi `PASS`/`REJECT` | Context mới (`workspace: "inherit"`, khác model worker) |
 
 ---
 
@@ -130,15 +151,15 @@ npx --yes github:thapld/neonskill#main --update
 ```text
 /neon-init Thiết lập AGENTS.md và DECISIONS.md cho repo này
 ```
-Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được Antigravity, T3 Code và các agent trong Orca tự nạp) + `DECISIONS.md`.
+Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được Antigravity, T3 Code và các agent trong Orca tự nạp) + `DECISIONS.md`. Nếu app code gọi Gemini API trực tiếp, `neon-init` kèm sẵn ghi chú an toàn (`max_output_tokens >= 65536`, `background=True` + timeout `>= 15m` cho output `>64K`, `thoughtSignature` chỉ ở `functionCall` đầu tiên).
 
 ### Bước 2: Lên kế hoạch & Grill Me (`neon-plan` + `/grill-me`)
 ```text
 /neon-plan Thêm tính năng giới hạn tốc độ API theo gói người dùng
 ```
-1. Đọc `AGENTS.md`, `DECISIONS.md`, code liên quan → xuất **Codebase Map (≤10 dòng)** + **Top 3 file rủi ro nhất (`path:line`)**.
+1. Dùng **Scout** (`Hydrogen · low` hoặc `flash`) tìm kiếm diện rộng chỉ trả về `path:line` + đoạn trích ngắn, rồi `Neon · HIGH` đọc `AGENTS.md`, `DECISIONS.md`, code trọng tâm → xuất **Codebase Map (≤10 dòng)** + **Top 3 file rủi ro nhất (`path:line`)**.
 2. **Adaptive Grill Gate**: hỏi ngược lại bạn (có `(Recommended)` đứng đầu) trước khi viết spec. Với bài toán lớn/nhiều ngã rẽ, bạn có thể chạy thẳng `/grill-me` trước hoặc cùng `/plan`.
-3. Lưu quyết định vào `DECISIONS.md`, chọn mode chạy, xuất spec tại **`docs/specs/<YYYY-MM-DD-slug>/SPEC.md`** (hoặc **`.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`** nếu repo không commit spec, tránh đè nhau ở root; mặc định vertical slice; dùng **Expand → Migrate → Contract** cho refactor rộng; kèm sẵn **Command Runbook** đã điền sẵn `<SPEC_PATH>` cho Execute (`/goal`/`neon-teamwork`), Review, Fix, Escalate (`/boost` / dừng sau 3 vòng) và Ship) và **dừng chờ bạn duyệt**.
+3. Lưu quyết định vào `DECISIONS.md`, chọn mode chạy (có **Antigravity App Quirks** & kiểm tra `/usage`), xuất spec tại **`docs/specs/<YYYY-MM-DD-slug>/SPEC.md`** (hoặc **`.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`** nếu repo không commit spec, tránh đè nhau ở root; mặc định vertical slice; dùng **Expand → Migrate → Contract** cho refactor rộng; kèm sẵn **Command Runbook**) và **dừng chờ bạn duyệt**.
 
 ### Bước 3: Phối hợp theo từng môi trường (Antigravity / T3 Code / Orca)
 
@@ -154,19 +175,41 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
 | Dự án dài nhiều milestone | `/teamwork <goal>` | `neon-teamwork` (`run-create` + `task-create` DAG) |
 
 ### Bước 4: Review, Sửa lỗi & Ship (`neon-review` → `neon-fix` → `neon-ship`)
-* `neon-review` tự dò `<SPEC_PATH>`, mở **file test đầu tiên** (bắt lỗi nới lỏng/skip test), audit cả thay đổi đã commit lẫn chưa commit, chạy `<TEST_CMD>` (ưu tiên unit test logic thuần trước browser và tách nhiễu 404 `/favicon.ico` khỏi lỗi thật) và (nếu được bật trong `<SPEC_PATH>`) kiểm tra browser (`preview_*` / `/browser` hoặc `orca-cli` `snapshot`/`screenshot`); vừa xuất kết quả ra chat vừa ghi/ghi đè **`REVIEW.md`** (untracked, kèm `<SPEC_PATH>`, bảng coverage `Passed`/`Failed`/`Untested / Blocked`, output lệnh và các finding đánh số).
+* `neon-review` tự dò `<SPEC_PATH>`, mở **file test đầu tiên** (bắt lỗi nới lỏng/skip test), audit cả thay đổi đã commit lẫn chưa commit, chạy `<TEST_CMD>` (ưu tiên unit test logic thuần trước browser và tách nhiễu 404 `/favicon.ico` khỏi lỗi thật) và (nếu được bật trong `<SPEC_PATH>`) kiểm tra browser (`preview_*` / `/browser` hoặc `orca-cli` `snapshot`/`screenshot`); xuất kết quả ra chat + **`REVIEW.md`** (untracked, kèm `<SPEC_PATH>`, bảng coverage, **`Untouched & Why`**, output lệnh, các finding đánh số và dòng **`LESSON:`** khi `REJECT`).
 * `neon-fix` tự đọc các finding severity 1–2 từ **`REVIEW.md`** (khi không dán thẳng trong chat), sửa theo kiểu test-first (2-strike kiểm tra lại `<SPEC_PATH>` + gợi ý `/boost`, tối đa 3 vòng) và nhắc chạy lại `neon-review` ở thread mới để ghi đè `REVIEW.md`.
-* `neon-ship` loại bỏ file tạm (**`HANDOFF.md`**, **`REVIEW.md`**, **`.scratch/`**, và `SPEC.md` cũ ở root nếu không track), giữ lại `docs/specs/<slug>/SPEC.md` nếu repo chủ đích lưu spec, cập nhật `README.md` + 3-line `CHANGELOG.md`, mở Draft PR (kèm **Merge-Danger Call**, test output, tránh heredoc `<<` / `<<<` bằng `--body-file`), tự gắn PR vào thread T3 Code hoặc Orca worktree (`orca worktree set --pr` / `orca reference add`), sau đó gợi ý `IMPROVE` (ưu tiên lint/CI cho lỗi mechanical trước `AGENTS.md`) và `ITERATE`.
+* `neon-ship` loại bỏ file tạm (**`HANDOFF.md`**, **`REVIEW.md`**, **`.scratch/`**, và `SPEC.md` cũ ở root nếu không track), giữ lại `docs/specs/<slug>/SPEC.md` nếu repo chủ đích lưu spec, cập nhật `README.md` + 3-line `CHANGELOG.md`, mở Draft PR (kèm **Merge-Danger Call**, **`What I didn't touch & why`**, test output, tránh heredoc `<<` / `<<<` bằng `--body-file`), tự gắn PR vào thread T3 Code hoặc Orca worktree (`orca worktree set --pr` / `orca reference add`), sau đó gợi ý `IMPROVE` (ưu tiên deterministic check, thu hoạch `LESSON:` / `team/failures.jsonl` hoặc chạy `/learn`) và `ITERATE`.
 
-### Bước 5: Bảo toàn trạng thái (`neon-handoff`) & Thực hành tốt cho Gemini 4 Neon / `/swarm`
+### Bước 5: Tùy chọn Opt-in `neon-eval` (Cho AI Agent Products & Golden A/B Evals)
+
+> **Lưu ý quan trọng:** `neon-eval` là **tùy chọn hoàn toàn (opt-in)**. Không cài `hooks.json`, `team/`, hay `evals/` vào repo app thông thường nếu không có nhu cầu. Tài liệu đầy đủ nằm tại [skills/neon-eval/references/harness-and-evals-guide.md](skills/neon-eval/references/harness-and-evals-guide.md).
+
+1. **Kích hoạt setup tương tác**:
+   ```text
+   /neon-eval Kiểm tra repo này, đo thời gian chạy <TEST_CMD> và đề xuất cấu hình hooks / team / evals phù hợp
+   ```
+2. **Các thành phần có thể chọn cài** (chỉ ghi sau khi bạn duyệt):
+   - **Lifecycle Hooks (`.agents/hooks.json` + `.agents/hooks/*.py`)**:
+     - `SessionStart` (`inject_lessons.py`): tự tiêm tối đa 25 dòng bài học đang hoạt động từ `team/lessons.md`.
+     - `PostToolUse` (`log_failures.py`): ghi gọn tool call bị lỗi vào `team/failures.jsonl` (tự lọc secret).
+     - `Stop` (`no_done_while_red.py`, mặc định `"enabled": false`): chặn báo xong khi `<FAST_UNIT_CMD>` còn đỏ (kèm clean-tree guard, termination guard chỉ chạy ở `NO_TOOL_CALL`, và trần 3 lần thử). **Cảnh báo:** tuyệt đối **KHÔNG** bật blocking `Stop` hook nếu test suite dùng Docker/DB chậm hoặc mất > 15s!
+   - **Reflective Memory & Tool Trajectory (`team/`)**:
+     - Tách **User/Repo Facts** (`AGENTS.md`, `DECISIONS.md`) khỏi **Scoped Job Procedures** (`team/lessons.md` gắn `[scope: ...]`).
+     - Lọc memory theo quyền & scope ở tầng tool **trước** khi đưa vào context (*"similar does not mean allowed"*); lưu crash-safe checkpoints cho pipeline dài.
+   - **Golden A/B Evals & Weekly Tuning (`evals/` + local `.agents/agents/{critic,scribe,grader}.md`)**:
+     - Chạy bộ golden suite:
+       ```bash
+       python3 evals/run_golden.py --cases evals/golden --variant A
+       ```
+     - Tuân thủ **4 quy tắc Anti-Reward-Hacking**: `evals/` & `team/scoreboard.md` luôn read-only (`Never-Touch`), tối đa 1 thay đổi mỗi vòng A/B, bắt buộc có revert entry trong `team/changelog.md`, và chỉ giữ thay đổi sau khi human duyệt với điều kiện điểm tăng + `cost/task <= +10%`.
+     - Khi chạy định kỳ bằng `/automation` Thứ Hai sáng (`CRON_TZ=... 0 9 * * 1`, `model: "pro"`), luôn chạy **Test Run 1 lần** ngay sau khi tạo để Antigravity lưu `agent_permissions`.
+
+### Bước 6: Bảo toàn trạng thái (`neon-handoff`) & Thực hành tốt cho Gemini 4 Neon / `/swarm`
 * Khi gần chạm **512K context** trên Antigravity app hoặc giới hạn 5 giờ/tuần: ưu tiên `/compact`; nếu cần reset sạch thì chạy `neon-handoff` ở thread chính để ghi `HANDOFF.md` (lưu cả `<SPEC_PATH>` đang chạy và `REVIEW.md` nếu có), sau đó `/clear` và nạp lại từ `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`.
-* **Thinking-level cost discipline:** Chi phí theo thinking level tăng theo đường cong `low` 1x · `medium` 2.5x · `high` 5x · `xhigh` 8.6x (~72% đắt hơn `high` nhưng lợi ích tăng thêm thường nhỏ). Mặc định planner, coordinator và reviewer ở **`HIGH`**, chỉ bật **`XHIGH`** khi thật sự kẹt hoặc ở domain rủi ro cao; trên repo lớn/lạ, chạy `/swarm` read-only audit trước khi cấp quyền ghi.
-* **`/swarm` model pinning, output cost & Council of Models:** Frontmatter `.agents/agents/*.md` chỉ nhận tier `inherit | flash | pro` — hãy pin model cụ thể (như Carbon, Neon, Opus 5.5 cho `@verifier`) qua coordinator prompt hoặc tab Members; giữ báo cáo worker ngắn gọn có cấu trúc (output token chiếm phần lớn chi phí swarm); với kiến trúc hoặc UI chưa có test tự động, có thể dùng **Council of Models** `/swarm` read-only trong `neon-plan`.
-* **Implicit Prompt Caching:** Giữ `AGENTS.md` ngắn gọn, 100% tĩnh ở đầu prompt (không ghi timestamp hay tiến độ đang chạy) để kích hoạt Gemini implicit caching (4.096+ token, giảm tới 95% chi phí input).
+* **Thinking-level cost discipline & App quirks:** Chi phí theo thinking level tăng theo đường cong `low` 1x · `medium` 2.5x · `high` 5x · `xhigh` 8.6x (~72% đắt hơn `high`). Trên Antigravity app, Neon mặc định có thể ở `medium` — hãy chủ động chọn **`HIGH`** cho planner/coordinator/reviewer, chỉ bật **`XHIGH`** khi thật sự kẹt; dùng **Scout (`Hydrogen · low`)** cho Phase 0; kiểm tra `/usage` trước wave lớn; nhớ worker bị dừng vì quota không tự resume khi quota hồi (cần ping hoặc đổi model).
+* **`/swarm` model pinning, caching & output cost:** Frontmatter `.agents/agents/*.md` chỉ nhận tier `inherit | flash | pro` — pin model cụ thể qua coordinator prompt hoặc tab Members; giữ báo cáo worker ngắn gọn có cấu trúc; gom kết quả tool nhỏ (tránh `< ~2,050`-token tail re-billing) và tránh cắt lịch sử sớm để giữ ~95% implicit caching.
 * **Whitelist file hygiene:** Chạy probe/repro/debug inline hoặc trong `$TMPDIR` ngoài repo; giữ test chính thức trong thư mục chuẩn và rà `git status --untracked-files=all` theo allowlist `Files Touched` trước khi review/ship.
-* **`gemini-api` CLI (`google-gemini/gemini-api-cli`):** Tùy chọn gọn nhẹ qua shell khi cần tạo/phân tích media (ảnh, video, TTS, PDF/screenshot) hoặc Deep Research chạy nền mà không cần cài thêm MCP server nặng.
-* **Deep Debugging (`Measure before you theorize`):** Với bug hiệu năng hoặc lỗi phụ thuộc môi trường khó nhằn, đo và lập bảng thời gian từng chặng (kể cả tầng OS, disk, mount, DNS, CPU) trước khi đoán nguyên nhân hay sửa code (*"if you did not measure it, say 'not measured'"*).
-* **Daily driver:** Khi chạy `neon-slice` thường ngày trên Antigravity, có thể chọn **`Orchestrator (Neon)`**; dùng **`/btw <câu hỏi>`** để hỏi nhanh không làm loãng context; đặt **`AI Credit Overages → Never`** khi theo dõi `/usage`.
+* **Deep Debugging (`Measure before you theorize`):** Với bug hiệu năng hoặc lỗi môi trường khó nhằn, đo và lập bảng thời gian từng chặng (OS, disk, mount, DNS, CPU) trước khi đoán nguyên nhân (*"if you did not measure it, say 'not measured'"*).
+* **Daily driver:** Khi chạy `neon-slice` thường ngày trên Antigravity, chọn **`Orchestrator (Neon)`** (nếu executor chạy trên `Hydrogen` không có `@verifier`, thêm câu *"Verify the final result yourself before reporting done."*); dùng **`/btw <câu hỏi>`** để hỏi nhanh không làm loãng context; đặt **`AI Credit Overages → Never`** khi theo dõi `/usage`.
 
 ---
 
@@ -192,5 +235,26 @@ neonskill/
     ├── neon-review/SKILL.md
     ├── neon-fix/SKILL.md
     ├── neon-ship/SKILL.md
-    └── neon-handoff/SKILL.md
+    ├── neon-handoff/SKILL.md
+    └── neon-eval/
+        ├── SKILL.md
+        ├── references/
+        │   └── harness-and-evals-guide.md
+        └── templates/
+            ├── agents/
+            │   ├── critic.md
+            │   ├── grader.md
+            │   └── scribe.md
+            ├── evals/
+            │   ├── golden-template.md
+            │   └── run_golden.py
+            ├── hooks/
+            │   ├── hooks.json
+            │   ├── inject_lessons.py
+            │   ├── log_failures.py
+            │   └── no_done_while_red.py
+            └── team/
+                ├── changelog.md
+                ├── lessons.md
+                └── scoreboard.md
 ```

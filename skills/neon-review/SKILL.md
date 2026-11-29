@@ -27,6 +27,7 @@ Audit the real diff following `AGENTS.md` (or `NEON.md`) rules in a fresh thread
    - **Both** output in chat **and** write/overwrite **`REVIEW.md`** at the current worktree root (keep untracked; never commit to PRs) containing:
      - `<SPEC_PATH>`
      - **Verification coverage**: explicitly separate **Passed**, **Failed**, and **Untested / Blocked** checks (e.g., browser or runtime checks unavailable or skipped) rather than omitting untested items silently.
+     - **Untouched & Why** *(when useful)*: concise note documenting deliberately untouched high-risk or out-of-scope modules.
      - Exact verification command(s) + **pasted actual output** (≥ last 20 lines).
      - **Numbered findings** with:
        - `file:line`
@@ -34,4 +35,5 @@ Audit the real diff following `AGENTS.md` (or `NEON.md`) rules in a fresh thread
        - `expected`
        - `actual`
        - `severity` (`1` = critical/blocker, `2` = major/must-fix, `3` = minor/nit)
+     - On **`REJECT`** findings (especially recurring or structural mistakes), append a concise 1-line **`LESSON: <one sentence mechanism, no blame>`** so `/learn` or an optional `scribe` captures the fix pattern cleanly.
      - If severity 1–2 count is `0`, state clearly that the diff is ready for `neon-ship`.

@@ -11,6 +11,7 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
    - If file-edit or terminal tools are unavailable, state `CHAT MODE` and deliver the plan in chat.
 2. **Explore & map first** (never ask what the repo already answers):
    - Read `AGENTS.md` (and `NEON.md` if present), `DECISIONS.md`, relevant source files, and test config.
+   - Use a cheap **Scout** (`Hydrogen · low` or `flash`) subagent/worker for broad search & file reads that returns only `path:line` + brief excerpts (saving `Neon · HIGH` quota before writing `SPEC.md`).
    - On large or unfamiliar repos, run a read-only `/swarm` audit (or read-only `research` subagents) first to map boundaries and risks before granting any write ownership.
    - Draft a **10-line Codebase Map** and **Top 3 Riskiest Files** (`path:line`, 1-based).
 3. **Adaptive Grill Gate (BEFORE writing `SPEC.md`)**:
@@ -27,6 +28,10 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
 4. **Lock decisions & pick execution mode**:
    - After user answers arrive, append locked decisions to `DECISIONS.md` (create if missing; in `CHAT MODE`, output the entries in chat instead of writing files).
    - **Thinking-level cost curve**: `low` 1x · `medium` 2.5x · `high` 5x · `xhigh` 8.6x (~72% more than `high` for marginal gain on most tasks). Default planner/reviewer to **HIGH** and reserve **XHIGH** strictly for genuinely stuck or high-risk work.
+   - **Antigravity App Quirks**:
+     - Antigravity app's default Neon thinking level can be `medium` (unlike API default `high`) — deliberately select **HIGH** for planning and review.
+     - In single-agent Orchestrator mode, `Executor Model` often runs on `Hydrogen` (including verify subagents); when final accuracy matters without a separate `@verifier`, include *"Verify the final result yourself before reporting done."*
+     - Check `/usage` budget thresholds before starting large multi-wave runs.
    - Match the mode to the problem shape (note: agent cannot execute slash commands directly — recommend them for the user to invoke):
      - *One focused side task* (research, test run) → `invoke_subagent`.
      - *Single cohesive feature / sequential work* → `neon-slice`.
@@ -34,6 +39,7 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
      - *Wide work across disjoint files (same repo)* → recommend `/swarm <task>`, or run `neon-teamwork` when isolated worktrees/ports/DBs are needed (via T3 Code `delegate_task` or Orca `orchestration`).
      - *High-stakes architecture or UI without automated tests (optional)* → recommend a read-only **Council of Models** `/swarm` (2–3 independent models propose designs, fresh judges score anonymized proposals, merge winning elements into `SPEC.md`).
      - *Multi-milestone project (hours–days)* → recommend `/teamwork <goal>` (in Antigravity) or `neon-teamwork` Orca Orchestration mode (in Orca).
+     - *AI agent products or teams wanting opt-in hooks, golden A/B evals, or weekly prompt/harness tuning* → see `neon-eval` (opt-in only).
 5. **Write `SPEC.md`** at **`docs/specs/<YYYY-MM-DD-slug>/SPEC.md`** (or **`.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`** when `AGENTS.md` / `.gitignore` keeps specs out of git — never write a single colliding `SPEC.md` at the repo root; in `CHAT MODE`, output the spec in chat) containing:
    - **Goal**: 1–2 sentences describing the exact outcome.
    - **Codebase Map (≤10 lines) & Top 3 Riskiest Files (`path:line`)**.

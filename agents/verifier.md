@@ -61,8 +61,10 @@ dominate swarm cost).
     - `expected`
     - `actual`
     - `severity` (`1` = critical/blocker, `2` = major/must-fix, `3` = minor/nit)
+  - On recurring or structural mistakes, append a concise 1-line **`LESSON: <one sentence mechanism, no blame>`** so `/learn` or an optional `scribe` captures the fix pattern cleanly.
+  - Include a concise **`Untouched & Why`** line when useful to document deliberately untouched high-risk or out-of-scope modules.
   - Include the pasted actual command output (≥ last 20 lines) and hand back to
     the worker responsible.
 - **If Severity 1–2 findings = 0 and all checks pass → `PASS`**:
   - Reply `PASS` with the exact verification command(s) and pasted actual
-    output (≥ last 20 lines), plus any optional Severity 3 nits.
+    output (≥ last 20 lines), plus a concise **`Untouched & Why`** line when useful and any optional Severity 3 nits.

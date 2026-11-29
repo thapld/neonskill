@@ -1,0 +1,35 @@
+{
+  "neon-eval-lessons": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/inject_lessons.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "neon-eval-failures": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/log_failures.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "neon-eval-stop-guard": {
+    "enabled": false,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/no_done_while_red.py",
+        "timeout": 60
+      }
+    ]
+  }
+}

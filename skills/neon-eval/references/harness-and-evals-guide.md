@@ -1,0 +1,181 @@
+# Harness, Hooks, Reflective Memory & Golden Evals Guide (`neon-eval`)
+
+Tài liệu tham khảo chi tiết (song ngữ Việt/Anh thực dụng) cho **opt-in `neon-eval`** — dùng khi xây dựng sản phẩm **AI agent**, workflow lặp lại nhiều bước, hoặc repo muốn tự động hóa lesson memory, failure logging và A/B tuning hàng tuần mà không làm nặng các repo app thông thường.
+
+---
+
+## 1. Kiến trúc tổng thể: Harness vs. Prompt → 3 Vòng lặp (3 Loops)
+
+Một agent product ổn định tách rõ **Prompt** (nói model *cần làm gì*) và **Harness** (cơ chế xác định quanh model để *ép, đo, nhớ và chặn lỗi*):
+
+| Lớp | Thành phần | Vai trò |
+| :--- | :--- | :--- |
+| **Prompt / Steering** | `AGENTS.md`, `DECISIONS.md`, `SKILL.md` | Hướng dẫn tĩnh (100% static để giữ Gemini implicit prompt caching 95%) |
+| **Deterministic Harness** | `.agents/hooks.json`, `evals/run_golden.py`, `pre-commit`/CI | Chặn hoàn thành khi test nhanh còn đỏ, log lỗi công cụ, ép giới hạn vòng lặp |
+| **Reflective Memory** | `team/lessons.md`, `team/failures.jsonl` | Tách biệt **sự thật bền vững** (repo facts) và **bài học quy trình theo scope** |
+| **A/B Tuning & Governance** | `critic`, `scribe`, `grader`, `team/scoreboard.md`, `team/changelog.md` | Đo A vs B bằng golden suite bất biến, giữ thay đổi chỉ khi điểm tăng và chi phí `<= +10%` |
+
+### 3 Vòng lặp vận hành (3 Loops)
+
+```text
+  [Loop 1: Fix Loop — tính bằng phút]
+   Code / Test ──▶ PostToolUse (log_failures.py) ──▶ Stop Guard (no_done_while_red.py, max 3)
+                                                            │
+                                                            ▼ (khi Review REJECT / Session Close)
+  [Loop 2: Lesson Loop — cuối phiên / review]
+   REVIEW.md ("LESSON: ...") + team/failures.jsonl ──▶ @scribe ──▶ team/lessons.md (<= 25 dòng)
+                                                                          │
+                                                                          ▼ (mỗi thứ Hai / định kỳ)
+  [Loop 3: Tuning Loop — hàng tuần]
+   evals/golden/*.md (Read-Only) + failures.jsonl ──▶ @critic (1 đề xuất) ──▶ @grader A/B ──▶ Human Merge
+```
+
+1. **Fix Loop (phút)**: `neon-slice` / `neon-fix` chạy trong worktree; nếu bật `Stop` hook nhanh (`< 15s`), agent không thể báo "done" khi unit test còn đỏ (tối đa 3 lần nhắc).
+2. **Lesson Loop (cuối phiên)**: `neon-review` / `@verifier` gắn 1 dòng `LESSON: <mechanism>` khi `REJECT`; `@scribe` hoặc `/learn` chưng cất vào `team/lessons.md` theo `[scope: ...]`, không nhồi nhét vào `AGENTS.md`.
+3. **Tuning Loop (hàng tuần)**: chạy A/B giữa baseline `A` và 1 thay đổi duy nhất `B` qua `run-workflow` hoặc `/automation` thứ Hai sáng; giữ `B` chỉ khi `pass_rate` tăng (không regression) và `cost/task <= +10%`, kèm human approval.
+
+---
+
+## 2. Chi tiết 3 Lifecycle Hooks & Contract JSON của Antigravity
+
+> Tham chiếu chính thức: `agy-customizations/docs/hooks.md`.
+> **Lưu ý cực quan trọng về đường dẫn & JSON:**
+> - File cấu hình đặt tại `.agents/hooks.json`.
+> - Tiến trình hook chạy với **working directory là `.agents/`** (thư mục chứa `hooks.json`), còn đường dẫn workspace thật của agent nằm trong payload `stdin` (`cwd` và `workspacePaths[0]`). Các script mẫu trong `templates/hooks/` đều dùng `resolve_workspace(payload)` để tự định vị đúng gốc repo.
+> - Mọi key JSON trong `stdin` / `stdout` đều dùng **camelCase** (protojson).
+> - Trên Windows, nếu máy không có alias `python3`, đổi `python3` trong `hooks.json` thành `python` hoặc `py -3`.
+
+### 2.1 `SessionStart` (`inject_lessons.py`)
+- **Cấu trúc trong `hooks.json`**: Mảng phẳng các handler object (không bọc `matcher`).
+- **Mục đích**: Đọc tối đa 25 dòng bài học đang hoạt động từ `team/lessons.md` (giới hạn `<= 2400` ký tự để không phá prompt cache) và tiêm một lần khi mở session mới.
+- **Output `stdout` chuẩn**:
+  ```json
+  {
+    "injectSteps": [
+      {
+        "systemMessage": {
+          "systemMessage": "Active project lessons from team/lessons.md ...\n- [scope: api] ..."
+        }
+      }
+    ]
+  }
+  ```
+  *(Lưu ý: `systemMessage` lồng object `{"systemMessage": "..."}`, không phải string phẳng; nếu chưa có lesson thì trả `{}`.)*
+
+### 2.2 `PostToolUse` (`log_failures.py`)
+- **Cấu trúc trong `hooks.json`**: Bọc theo nhóm `matcher` regex (ví dụ `"run_command|edit_file|write_file"`) + mảng `hooks`.
+- **`stdin` nhận được**: `toolCall` (`id`, `name`, `args`), `stepIdx`, `error` (chỉ có khi tool lỗi), `conversationId`, `cwd`, `workspacePaths`.
+- **Hành vi**: Chỉ ghi vào `team/failures.jsonl` khi `error` khác rỗng; tự lọc bớt chuỗi giống API key/token (`AIza...`, `sk-...`, `ghp_...`, `Bearer ...`).
+- **Output `stdout` chuẩn**: Luôn trả `{}`.
+
+### 2.3 `Stop` (`no_done_while_red.py`) — Mặc định TẮT (`"enabled": false`)
+- **Cấu trúc trong `hooks.json`**: Mảng phẳng các handler object.
+- **`stdin` nhận được**: `executionNum`, `terminationReason` (`"NO_TOOL_CALL"`, `"USER_CANCELED"`, `"ERROR"`, `"MAX_INVOCATIONS"`...), `continuationActive`, `fullyIdle`, `conversationId`, `cwd`.
+- **3 Lớp an toàn bắt buộc**:
+  1. Chỉ chạy khi `terminationReason == "NO_TOOL_CALL"` — không bao giờ chặn khi người dùng bấm Cancel (`USER_CANCELED`) hoặc khi hit limit/error.
+  2. **Clean-tree guard**: nếu `git status --porcelain` sạch (chỉ hỏi đáp / đọc code), trả `{}` ngay mà không chạy test.
+  3. **Hard cap 3 lần (`MAX_ATTEMPTS = 3`)** theo `conversationId` + timeout `45s`, tránh vòng lặp vô hạn.
+- **Output `stdout` chuẩn**:
+  - Cho dừng: `{}`
+  - Ép sửa tiếp khi test nhanh đỏ:
+    ```json
+    {
+      "decision": "continue",
+      "reason": "Fast verification (`...`) failed (attempt 1/3). Fix the failing check or report blockers:\n..."
+    }
+    ```
+
+### Khi nào TUYỆT ĐỐI KHÔNG bật `Stop` hook?
+- Repo dùng test suite nặng **Docker / DB container / Playwright E2E / build > 15–20 giây** (vì hook chạy đồng bộ và block agent loop ở mỗi lượt kết thúc).
+- Repo chưa tách được lệnh `<FAST_UNIT_CMD>` chạy dưới ~10–15 giây.
+- Phiên làm việc thuần brainstorm, viết docs, hoặc audit read-only không cần ép test tự động.
+
+---
+
+## 3. Subagents `critic`, `scribe`, `grader` (Templates trong `skills/neon-eval/templates/agents/`)
+
+Các agent mẫu được đặt trong `skills/neon-eval/templates/agents/` thay vì thư mục gốc `agents/` để các repo không dùng `neon-eval` chỉ nạp duy nhất `@verifier`.
+
+- **`critic.md`** (`commandExecutionPolicy: sandbox`): Đọc `team/failures.jsonl`, `REVIEW.md`, `team/lessons.md`, `team/changelog.md`; đánh giá độ dài trajectory và đề xuất **tối đa 1 thay đổi** kèm bằng chứng + chi phí + kế hoạch revert.
+- **`scribe.md`**: Tổng hợp dòng `LESSON:` từ `REVIEW.md` và `team/failures.jsonl` vào `team/lessons.md` (gắn `[scope: ...]`, giữ `<= 25` dòng) và ghi `team/changelog.md`. Không tự sửa `AGENTS.md` hay `evals/`.
+- **`grader.md`** (`commandExecutionPolicy: sandbox`): Chạy `python3 evals/run_golden.py` cho Variant `A` và `B`, kiểm tra pass rate, số bước trajectory trung bình, và delta chi phí `<= +10%`.
+
+**Lưu ý kỹ thuật cho subagent frontmatter**:
+1. **`tools:` phải khớp từng chữ (verbatim)** với tên tool của runtime (`read_file`, `edit_file`, `write_file`, `run_command` trên Antigravity). Nếu dùng ở harness khác có tên tool khác (hoặc bị treo subagent), hãy **xóa hẳn khóa `tools:`** để kế thừa mặc định.
+2. **`model:` chỉ nhận tier** (`inherit`, `flash`, `pro`) — **không** ghi tên model cụ thể như `gemini-4-neon`; hãy pin model qua coordinator prompt, tab Members, hoặc tham số `model` của `run_workflow`.
+3. Đặt **`commandExecutionPolicy: sandbox`** cho các role chỉ đọc/chấm điểm (`critic`, `grader`).
+
+---
+
+## 4. Reflective Memory & Tool Trajectory Design
+
+Áp dụng các pattern thực chiến cho sản phẩm AI agent (Memory Bank vs. Dream/Consolidation job):
+
+1. **Phân tách bộ nhớ theo vòng đời**:
+   - **User / Repo Facts** (`AGENTS.md`, `DECISIONS.md`): Quy ước kiến trúc, lệnh build/test, đường dẫn bất biến.
+   - **Scoped Job Procedures** (`team/lessons.md` hoặc Memory Bank theo domain): Cách tránh lỗi cụ thể gắn nhãn `[scope: auth]`, `[scope: sql]`, `[scope: ui]`.
+2. **Scoped Recall trước khi vào Context (*"Similar does not mean allowed"*)**:
+   - Không bơm toàn bộ vector search hoặc toàn bộ lịch sử vào system prompt chỉ vì giống ngữ nghĩa.
+   - Lọc theo **tenant / workspace / role / scope tag** ở tầng tool/retriever **trước** khi trả dữ liệu cho model.
+3. **Đo Tool Trajectory thay vì chỉ nhìn Output cuối**:
+   - Theo dõi **độ dài quỹ đạo (trajectory step count)**, số lần gọi lặp một tool bị lỗi, và tỷ lệ tool-call thừa (nhiều tool nhỏ lẻ trả payload `< ~2,050` token làm tăng chi phí re-bill đuôi hội thoại).
+   - Đặt ngưỡng `max_trajectory_steps` trong từng file `evals/golden/*.md` để phát hiện tình trạng agent "lòng vòng rồi tình cờ pass".
+4. **Crash-Safe State Checkpoints**:
+   - Với workflow nhiều bước hoặc eval dài, lưu checkpoint idempotent sau từng phase/case (`tmp` / state file theo `run_id`) để khi rớt mạng hay chạm quota, chạy lại không nhân đôi side effect.
+
+---
+
+## 5. Golden Evals, A/B `/run-workflow` & `/automation` Thứ Hai Sáng
+
+### 5.1 4 Quy tắc Anti-Reward-Hacking (Bắt buộc)
+1. **`Never-Touch` Eval & Scoreboard**: `evals/` và `team/scoreboard.md` là **chỉ đọc** trong suốt quá trình đề xuất/tinh chỉnh prompt hay hook.
+2. **Tối đa 1 thay đổi / proposal**: Mỗi vòng A/B chỉ thử đúng **1** giả thuyết (`A = baseline`, `B = 1 sửa đổi`).
+3. **Bắt buộc có đường lui (`Revert`)**: Ghi rõ cách revert trong `team/changelog.md` trước khi áp dụng.
+4. **Human Gate + Trần chi phí**: Chỉ merge khi điểm golden tăng (không regression) **và** `cost/task` tăng `<= +10%`, sau khi người dùng duyệt.
+
+### 5.2 Chạy Golden Suite & A/B bằng `/run-workflow`
+- Chạy local thủ công:
+  ```bash
+  python3 evals/run_golden.py --cases evals/golden --variant A
+  ```
+- Chạy A/B bằng `run_workflow` (dùng tier `model="pro"` cho agent chấm/đối chiếu, đọc `await trajectory()` để đo số bước thực tế):
+  - `phase("Baseline A")` → chạy và thu `pass_rate`, `avg_steps`, `avg_cost`.
+  - `phase("Candidate B")` → chạy trên nhánh/worktree `workspace="branch"` với đúng 1 thay đổi.
+  - `phase("Grade & Report")` → `@grader` đối chiếu `A` vs `B`, tuyệt đối không sửa `evals/` hay `team/scoreboard.md`.
+- **Tiết kiệm 50% chi phí eval nền**: Với các bộ golden offline lớn chạy theo lịch (batch grading, synthesis qua đêm), ưu tiên Gemini **Batch / Flex mode** (giảm ~50% chi phí token so với interactive sync).
+
+### 5.3 Thiết lập `/automation` Thứ Hai Sáng (Antigravity)
+Khi dùng `/automation` để chạy review tuần (ví dụ `CRON_TZ=Asia/Ho_Chi_Minh 0 9 * * 1`):
+1. Chọn `Weekly` → `Monday` → `9:00 AM`.
+2. Dùng prompt tự khép kín (vì mỗi lần cron chạy là một conversation mới hoàn toàn), yêu cầu đọc `team/failures.jsonl` + `evals/golden/*.md`, chạy `python3 evals/run_golden.py`, và **chỉ mở đề xuất** trong `team/changelog.md` (không tự merge vào `main` hay sửa `evals/`).
+3. **Cảnh báo quyền chạy test (Turn 5 của `/automation`)**: Sau khi tạo `sidecar.json`, **luôn chạy thử 1 lần tương tác (Test Run)** ngay trong phiên để Antigravity ghi nhận `agent_permissions` cho lệnh test/python — nếu bỏ qua bước test-run này, lần chạy ngầm thứ Hai có thể bị chặn/treo chờ duyệt quyền!
+
+---
+
+## 6. Bộ Prompt Copy-Paste (`P1`–`P8`) & Lộ trình 7 Ngày
+
+### Copy-Paste Prompt Pack (`P1`–`P8`)
+- **`P1` (Opt-in Setup)**:
+  > Dùng `neon-eval` kiểm tra repo này và đo thời gian `<TEST_CMD>`. Đề xuất các thành phần opt-in phù hợp (`hooks/`, `team/`, `evals/`, local `agents/`) và hỏi xác nhận trước khi tạo file.
+- **`P2` (Tạo Golden Case đầu tiên)**:
+  > Từ 3 lỗi thật gần đây trong git log / `REVIEW.md`, viết 3 file `evals/golden/*.md` theo `golden-template.md` với `check_cmd` xác định và `max_trajectory_steps` hợp lý, sau đó chạy `python3 evals/run_golden.py`.
+- **`P3` (Session Close — `@scribe`)**:
+  > Đọc `REVIEW.md` (các dòng `LESSON:`) và `team/failures.jsonl` phiên này. Dùng quy tắc `@scribe` cập nhật tối đa 3 bài học mới có `[scope: ...]` vào `team/lessons.md` (giữ `<= 25` dòng tổng) và không sửa `AGENTS.md`.
+- **`P4` (Audit Trajectory — `@critic`)**:
+  > Đóng vai `@critic` (chỉ đọc, không sửa `evals/` hay `team/scoreboard.md`): đọc `team/failures.jsonl` 7 ngày qua, tìm mẫu lỗi lặp lại hoặc trajectory quá dài, và đề xuất đúng **1** thay đổi kèm `evidence`, `cost_impact <= +10%` và `revert_plan`.
+- **`P5` (A/B Eval — `@grader`)**:
+  > Chạy `python3 evals/run_golden.py --variant A` trên baseline và `--variant B` cho đề xuất trong `team/changelog.md`. Báo cáo `ACCEPT` hoặc `REJECT` kèm output thực tế; không chạm `evals/`.
+- **`P6` (Kiểm tra Memory Isolation cho AI Agent App)**:
+  > Kiểm toán code recall memory/RAG trong repo: xác nhận bộ lọc scope/tenant/permission chạy **trước** khi đưa dữ liệu vào prompt (*"similar does not mean allowed"*), và xuất bảng `path:line`.
+- **`P7` (Crash-Safe Checkpoint Audit)**:
+  > Kiểm tra pipeline agent dài trong repo: liệt kê bước nào chưa có checkpoint idempotent hoặc có nguy cơ chạy lặp side effect khi resume, kèm đề xuất sửa tối giản.
+- **`P8` (Monday Weekly Automation)**:
+  > Tạo `/automation` hàng tuần vào Thứ Hai 09:00: chạy `python3 evals/run_golden.py`, tóm tắt `team/failures.jsonl` tuần qua theo `@critic`, ghi đề xuất 1 thay đổi vào `team/changelog.md` chờ người duyệt (tuyệt đối không sửa `evals/` hay tự merge). Nhớ chạy Test Run 1 lần để lưu `agent_permissions`.
+
+### Lộ trình triển khai 7 ngày (7-Day Rollout)
+- **Ngày 1**: Chạy `P1` bật `SessionStart` + `PostToolUse` + `team/` (giữ `Stop` hook tắt nếu test > 15s hoặc chưa sẵn sàng).
+- **Ngày 2**: Chạy `P2` tạo 3–5 golden cases từ lỗi thật và chạy baseline `A` lưu vào `team/scoreboard.md`.
+- **Ngày 3–4**: Làm việc bình thường với `neon-plan` → `neon-slice` → `neon-review`; cuối mỗi ngày chạy `P3` (`@scribe`) gom `LESSON:` vào `team/lessons.md`.
+- **Ngày 5**: Nếu app có AI memory/RAG hoặc multi-step pipeline, chạy `P6` + `P7` để khóa scope recall & crash-safe checkpoints.
+- **Ngày 6**: Nếu unit suite chạy `< 15s`, thử bật `"enabled": true` cho `neon-eval-stop-guard` trong `.agents/hooks.json` với `<FAST_UNIT_CMD>`.
+- **Ngày 7**: Chạy `P4` → `P5` thử nghiệm A/B đầu tiên và cài `P8` (`/automation` Thứ Hai + Test Run lưu quyền).
