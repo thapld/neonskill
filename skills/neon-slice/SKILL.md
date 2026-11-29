@@ -7,15 +7,16 @@ description: Execute one slice or phase from SPEC.md in the current worktree wit
 
 Implement a single slice following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**, or **Neon · HIGH** for complex slices).
 
-1. **Establish the thread brief** from `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, and `SPEC.md`:
+1. **Resolve `<SPEC_PATH>` & establish the thread brief** from `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, and `<SPEC_PATH>`:
+   - Resolve `<SPEC_PATH>`: use the path passed by the user, else locate the active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md` (falling back to legacy root `SPEC.md` if present; if multiple active specs exist and the target is ambiguous, ask which one before proceeding).
    - **GOAL**: one sentence for this slice/phase.
-   - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `SPEC.md` section, owned files.
+   - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>` section, owned files.
    - **DONE WHEN**: `<TEST_CMD>` passes and a new test covers the change.
    - **DO NOT**: files and commands belonging to other slices (off-limits).
    - **THINKING**: target thinking level for this slice.
    - **RETURN**: changed files (`file:line`), pasted test output, and blockers/open doubts.
    - **Long / strict slices → `/goal`**: If the slice is large, multi-step, or needs uninterrupted proof-driven execution in Antigravity, recommend running it via `/goal` and output a ready-to-paste command:
-     `/goal Execute Slice <N> from SPEC.md with neon-slice: <TEST_CMD> passes and a new test covers the change.`
+     `/goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`
 2. **Implement with strict discipline**:
    - Stay strictly within owned file boundaries.
    - **Whitelist file hygiene**: run one-off probes, repros, or debug scripts inline or in `$TMPDIR` (never inside the repo); keep new tests strictly in the repo's canonical test directory.
@@ -25,8 +26,8 @@ Implement a single slice following `AGENTS.md` (or `NEON.md`) rules (recommended
 3. **Verify in the current worktree**:
    - Write or update tests covering new behavior and edge cases.
    - Run `<TEST_CMD>` in the thread's worktree.
-   - Run `git status --untracked-files=all` before returning so zero unapproved files outside `SPEC.md` `Files Touched` remain.
-   - If the slice touches UI/frontend: keep pure state/math logic in unit-testable modules so fast unit tests run before opening a browser, and add an inline SVG favicon if missing so `/favicon.ico` 404s do not pollute `0 console errors` checks. Run headless/CLI E2E checks via `<TEST_CMD>`; run live browser checks (`preview_*` / `/browser` in T3 Code & Antigravity, or `orca-cli` `tab create`/`snapshot`/`screenshot` in Orca: main flow, 0 console errors, no desktop/mobile horizontal overflow) **only** when requested by the user or explicitly approved in `SPEC.md` Test Plan. Screenshots prove appearance while real interactions prove behavior — exercise empty/invalid/loading states and reload to verify persisted state when applicable.
+   - Run `git status --untracked-files=all` before returning so zero unapproved files outside `<SPEC_PATH>` `Files Touched` remain.
+   - If the slice touches UI/frontend: keep pure state/math logic in unit-testable modules so fast unit tests run before opening a browser, and add an inline SVG favicon if missing so `/favicon.ico` 404s do not pollute `0 console errors` checks. Run headless/CLI E2E checks via `<TEST_CMD>`; run live browser checks (`preview_*` / `/browser` in T3 Code & Antigravity, or `orca-cli` `tab create`/`snapshot`/`screenshot` in Orca: main flow, 0 console errors, no desktop/mobile horizontal overflow) **only** when requested by the user or explicitly approved in `<SPEC_PATH>` Test Plan. Screenshots prove appearance while real interactions prove behavior — exercise empty/invalid/loading states and reload to verify persisted state when applicable.
    - If inside an **Orca-managed worktree**, update the workspace card at key checkpoints (non-fatal if unavailable): `orca worktree set --worktree active --comment "<status>" --json` (and use `orca ports --json` for dev-server port checks).
 4. **Stop rules & failure modes**:
    - **Success**: `<TEST_CMD>` passes with new tests covering the change.

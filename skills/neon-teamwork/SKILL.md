@@ -8,11 +8,11 @@ description: Orchestrate parallel SPEC.md execution across 4 engines—Antigravi
 Coordinate parallel or large-scale `SPEC.md` execution (recommended coordinator: **Gemini 4 Neon · HIGH**).
 
 ## 1. Engine Selection, Pre-flight & Cost Guard
-1. Read `AGENTS.md` (and `NEON.md` if present), `DECISIONS.md`, and `SPEC.md`.
-   - If `SPEC.md` does not exist yet, run `neon-plan` first and stop for user OK.
-2. Pick the right execution engine for your runtime and `SPEC.md` shape:
+1. Read `AGENTS.md` (and `NEON.md` if present), `DECISIONS.md`, and resolve `<SPEC_PATH>` (use the path passed by the user, else locate the active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md`, falling back to legacy root `SPEC.md`; if multiple active specs exist and the target is ambiguous, ask which one before proceeding).
+   - If no spec exists yet, run `neon-plan` first and stop for user OK.
+2. Pick the right execution engine for your runtime and `<SPEC_PATH>` shape:
    - **Long multi-milestone project in Antigravity (hours–days)**: Do **not** force into manual `delegate_task` waves. Output a ready-to-paste `/teamwork` command so the user invokes Antigravity's sentinel + orchestrator + critic/challenger/auditor gates:
-     `/teamwork <goal> — follow SPEC.md and AGENTS.md`
+     `/teamwork <goal> — follow <SPEC_PATH> and AGENTS.md`
    - **Wide parallel work via Antigravity native `swarm`**: Only when the user asks for `/swarm` or swarm mode (or when running natively in Antigravity — never silently fall back from `delegate_task` in T3 Code), follow `native_swarm` rules:
      - Leave `model` unset so workers inherit your model unless the user explicitly requests another model. Because `.agents/agents/<name>.md` frontmatter `model:` only accepts `inherit|flash|pro`, pin `@verifier` to a different model (e.g., Carbon, Neon, or Opus 5.5) through the coordinator prompt or Members tab.
      - Give editing authors `workspace: "share"` and require them to commit before posting `[done]`; run the bundled read-only `@verifier` (`agents/verifier.md`) on `workspace: "inherit"` in a fresh context (ideally on a different model) to audit test files first and verify every `file:line` + `<TEST_CMD>` before posting `PASS`.
@@ -20,7 +20,7 @@ Coordinate parallel or large-scale `SPEC.md` execution (recommended coordinator:
      - Coordinator never writes code; remember board tools arrive one turn after the first `swarm add`; **always land/merge a worker's commit BEFORE calling `kill`** (`kill` permanently deletes its workspace).
    - **Orca parallel worktrees & agents (`orca-cli` + `orchestration`)**: When running inside Orca (or the user asks to spawn Orca workers/worktrees), use **Section 2B (Orca Orchestration Mode)** below.
    - **Isolated parallel worktrees in T3 Code (separate branches/ports/DBs or cross-provider Claude/Codex)**: Use **Section 2A (T3 Code Worktree Mode)** below.
-3. Check slice boundaries in `SPEC.md`:
+3. Check slice boundaries in `<SPEC_PATH>`:
    - Parallel slices **must** touch disjoint files (and use distinct ports/DBs when running services).
    - Serialize overlapping or schema/API-dependent slices into sequential waves.
 4. **Phase 0 (Read-only Discovery, optional for large/unfamiliar repos)**:
@@ -37,7 +37,7 @@ For each independent slice in the current wave, launch `delegate_task` with:
 - **Target**: `providerInstanceId: "antigravity"`, `model: "gemini-4-hydrogen"`, using the verified thinking option from `orchestrator_capabilities` (default `medium`; use `high` or `gemini-4-neon` only for unusually complex slices).
 - **Brief** (include all fields in `task`):
   - **GOAL**: one sentence for this slice (`<TEST_CMD>` passes + new test, matching `/goal` discipline).
-  - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `SPEC.md` section, exact files owned by this slice.
+  - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>` section, exact files owned by this slice.
   - **DONE WHEN**: `<TEST_CMD>` passes and a new test covers the change.
   - **DO NOT**: explicitly list off-limits files/directories, plus: *"Do the work yourself; do not start subagents; do not edit `HANDOFF.md`; no TODOs/stubs; never loosen or skip tests; run one-off probes/repros inline or in `$TMPDIR` (never inside the repo) and confirm `git status --untracked-files=all` leaves zero stray files outside owned paths."*
   - **RETURN**: changed files (`file:line`), **pasted test output** (at least last 20 lines, not summarized), branch/worktree info, and blockers/open doubts.
@@ -56,7 +56,7 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 - Never trust an idle batch alone: inspect each worker's output individually (`worker-read` in Orca) for real passing `<TEST_CMD>`, new tests, and zero stub/test-loosening violations.
 - Verify `git status --untracked-files=all` in each worker's workspace contains zero stray files outside owned paths and canonical test directories before marking done or merging.
 - **Single-writer rule**: only the coordinator updates `HANDOFF.md` (kept untracked) after each wave with completed slices and any blockers (`what failed` + `next fix`). In Orca, also update the parent worktree card (`ORCA worktree set --worktree active --comment "<wave status>" --json`).
-- If a worker fails twice on the same assumption, step back and check whether `SPEC.md` is flawed (or escalate a hard isolated bug to `/boost`) before retrying.
+- If a worker fails twice on the same assumption, step back and check whether `<SPEC_PATH>` is flawed (or escalate a hard isolated bug to `/boost`) before retrying.
 
 ## 4. Integration Merge (In Dependency Order)
 1. Create or checkout the integration branch (e.g., `feat/<feature>` from default base).
@@ -64,12 +64,12 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 3. Run the full `<TEST_CMD>` after **each** merge; resolve integration issues immediately before merging the next slice.
 
 ## 5. Combined Diff Review & Fix Gate
-1. Run `neon-review` in a **fresh** reviewer/worker on the integration branch against `SPEC.md` (committed + uncommitted diff, never builder summaries).
+1. Run `neon-review` in a **fresh** reviewer/worker on the integration branch against `<SPEC_PATH>` (committed + uncommitted diff, never builder summaries; `neon-review` outputs in chat and writes findings to `REVIEW.md`).
    - **T3 Code cross-model default**: workers on `gemini-4-hydrogen`, reviewer on `antigravity` → `gemini-4-neon` (`high` by default; escalate to `xhigh` if `high` fails, on high-risk domains like auth/billing/migrations/concurrency, or final re-review). Use `claudeAgent` / `codex` only if requested by the user or configured in `AGENTS.md`.
    - **Orca**: start a fresh reviewer worker (`worker-start --worktree current --agent <id>`) leaving `--model` unset unless the user named one.
-2. If `severity 1–2` findings exist:
-   - Fix small ones directly or delegate `neon-fix`, always writing a failing test first without loosening existing tests.
-   - Re-verify with a fresh review, capped at **3 rounds**. If the same issue recurs across 2+ rounds, re-check `SPEC.md` and consider recommending `/boost` for hard bugs. If severity 1–2 issues remain after round 3, log blockers in `HANDOFF.md`, stop, and report to the user.
+2. If `severity 1–2` findings exist in `REVIEW.md`:
+   - Fix small ones directly or delegate `neon-fix` (reads `REVIEW.md`), always writing a failing test first without loosening existing tests.
+   - Re-verify with a fresh review (overwriting `REVIEW.md`), capped at **3 rounds**. If the same issue recurs across 2+ rounds, re-check `<SPEC_PATH>` and consider recommending `/boost` for hard bugs. If severity 1–2 issues remain after round 3, log blockers in `HANDOFF.md`, stop, and report to the user.
 
 ## 6. Final Delivery
 - Once `severity 1–2` count is `0`, run `neon-ship`.

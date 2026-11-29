@@ -1,6 +1,6 @@
 {
   "name": "neonskill",
-  "version": "2.5.3",
+  "version": "2.5.4",
   "description": "9-skill + @verifier Gemini 4 Neon workflow suite for Antigravity, T3 Code, and Orca (neon-cleanup, neon-init, neon-plan, neon-slice, neon-teamwork, neon-review, neon-fix, neon-ship, neon-handoff).",
   "type": "module",
   "bin": {

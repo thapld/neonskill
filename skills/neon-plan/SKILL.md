@@ -34,22 +34,22 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
      - *Wide work across disjoint files (same repo)* → recommend `/swarm <task>`, or run `neon-teamwork` when isolated worktrees/ports/DBs are needed (via T3 Code `delegate_task` or Orca `orchestration`).
      - *High-stakes architecture or UI without automated tests (optional)* → recommend a read-only **Council of Models** `/swarm` (2–3 independent models propose designs, fresh judges score anonymized proposals, merge winning elements into `SPEC.md`).
      - *Multi-milestone project (hours–days)* → recommend `/teamwork <goal>` (in Antigravity) or `neon-teamwork` Orca Orchestration mode (in Orca).
-5. **Write `SPEC.md`** at the repo root (or feature folder if the repo uses one; in `CHAT MODE`, output `SPEC.md` in chat) containing:
+5. **Write `SPEC.md`** at **`docs/specs/<YYYY-MM-DD-slug>/SPEC.md`** (or **`.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`** when `AGENTS.md` / `.gitignore` keeps specs out of git — never write a single colliding `SPEC.md` at the repo root; in `CHAT MODE`, output the spec in chat) containing:
    - **Goal**: 1–2 sentences describing the exact outcome.
    - **Codebase Map (≤10 lines) & Top 3 Riskiest Files (`path:line`)**.
    - **Files Touched**: explicit create/modify list.
    - **Risks Ranked**: ordered high → low with mitigation.
    - **Test Plan**: exact `<TEST_CMD>`, new tests to add, and explicit opt-in if live browser/E2E verification is approved for UI work.
    - **What We Will NOT Do**: explicit out-of-scope boundaries.
-   - **Execution Mode & Slices/Phases**: disjoint files per parallel slice, dependencies, port/DB isolation if needed, and `DONE WHEN` per slice. Default to vertical slices (`schema → API → UI → tests`), **except** for wide mechanical refactors with repo-wide blast radius where vertical slicing would break builds mid-wave — sequence those as **Expand → Migrate batches → Contract** (add new alongside old → migrate by directory/package keeping CI green → delete old once no callers remain). Include a **ready-to-paste Command Runbook** populated with the repo's real `<TEST_CMD>` and slice numbers (note: `/goal`, `/swarm`, `/boost`, `/teamwork` must be pasted into chat by the user to trigger UI slash modes):
+   - **Execution Mode & Slices/Phases**: disjoint files per parallel slice, dependencies, port/DB isolation if needed, and `DONE WHEN` per slice. Default to vertical slices (`schema → API → UI → tests`), **except** for wide mechanical refactors with repo-wide blast radius where vertical slicing would break builds mid-wave — sequence those as **Expand → Migrate batches → Contract** (add new alongside old → migrate by directory/package keeping CI green → delete old once no callers remain). Include a **ready-to-paste Command Runbook** populated with the exact `<SPEC_PATH>`, real `<TEST_CMD>`, and slice numbers (note: `/goal`, `/swarm`, `/boost`, `/teamwork` must be pasted into chat by the user to trigger UI slash modes):
      - **Per Slice / Wave**:
-       - Sequential slice: `Use neon-slice to execute Slice <N> from SPEC.md.` or strict `/goal`: `/goal Execute Slice <N> from SPEC.md with neon-slice: <TEST_CMD> passes and a new test covers the change.`
-       - Parallel disjoint wave: `Use neon-teamwork to execute SPEC.md.` (or `/swarm Execute disjoint slices in SPEC.md (workers on Gemini 4 Hydrogen, @verifier on Carbon/different model); verify with <TEST_CMD>.` for native `/swarm`).
-     - **Review (fresh thread, `Gemini 4 Neon · HIGH`)**: `Use neon-review to audit the combined diff against SPEC.md and DECISIONS.md (verify with <TEST_CMD>).`
-     - **Fix (if Severity 1–2 > 0, `Gemini 4 Hydrogen · MEDIUM/HIGH`, then re-run `neon-review` in a fresh thread)**: `Use neon-fix to resolve the Severity 1-2 findings from neon-review (test-first, verify with <TEST_CMD>).`
+       - Sequential slice: `Use neon-slice to execute Slice <N> from <SPEC_PATH>.` or strict `/goal`: `/goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`
+       - Parallel disjoint wave: `Use neon-teamwork to execute <SPEC_PATH>.` (or `/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on Carbon/different model); verify with <TEST_CMD>.` for native `/swarm`).
+     - **Review (fresh thread, `Gemini 4 Neon · HIGH`)**: `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`
+     - **Fix (if Severity 1–2 > 0, `Gemini 4 Hydrogen · MEDIUM/HIGH`, then re-run `neon-review` in a fresh thread)**: `Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, verify with <TEST_CMD>).`
      - **Escalate if fixes keep failing**:
-       - *2 consecutive identical failures / oscillation on one hard bug* → stop patching, re-check `SPEC.md` assumptions, and run `/boost Fix <bug summary> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
-       - *After 3 review/fix rounds* (Severity 1–2 still > 0 or design assumption broken) → stop looping, run `neon-handoff` if needed, and revisit `SPEC.md` / `DECISIONS.md` with the user via `neon-plan`.
+       - *2 consecutive identical failures / oscillation on one hard bug* → stop patching, re-check `<SPEC_PATH>` assumptions, and run `/boost Fix <bug summary> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
+       - *After 3 review/fix rounds* (Severity 1–2 still > 0 or design assumption broken) → stop looping, run `neon-handoff` if needed, and revisit `<SPEC_PATH>` / `DECISIONS.md` with the user via `neon-plan`.
      - **Ship (when Severity 1–2 = 0)**: `Use neon-ship to filter temporary files, update docs, and open a Draft PR.`
 6. **Stop for approval**:
-   - Present `SPEC.md` and wait for explicit user OK before writing any implementation code.
+   - Present `<SPEC_PATH>` and wait for explicit user OK before writing any implementation code.

@@ -8,6 +8,7 @@ description: Fix severity 1-2 review findings using test-first discipline withou
 Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**; escalate to **Neon · XHIGH** or Antigravity `/boost` for hard bugs).
 
 1. **Scope**:
+   - Read findings from **`REVIEW.md`** at the current worktree root when findings are not pasted directly in chat, and resolve `<SPEC_PATH>` from `REVIEW.md` (or standard spec paths: explicit path, else active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md`, falling back to legacy root `SPEC.md`; ask if ambiguous) for the 2-strike spec check.
    - Fix **severity 1–2** findings only. Ignore severity 3 unless explicitly requested.
 2. **Test-first fix loop**:
    - For each severity 1–2 finding:
@@ -18,9 +19,9 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended mode
 3. **Plan-Check, `/boost` Escalation & Hard Cap**:
    - **Deep Debugging ("Measure before you theorize")**: For stubborn performance or environment-specific findings, measure and table each stage's timing (including OS, disk, mount, DNS, and CPU layers) before theorizing or patching (*"if you did not measure it, say 'not measured'"*).
    - **2-strike circuit breaker**: If the same finding fails 2 consecutive attempts, oscillates between 2 approaches, or involves a hard bug (race condition, algorithmic flaw, deep state bug), **stop patching lines** (never adjust `temperature`):
-     1. Step back and check whether `SPEC.md` or the slice design has a broken assumption.
+     1. Step back and check whether `<SPEC_PATH>` or the slice design has a broken assumption.
      2. Output a ready-to-paste Antigravity `/boost` command so the user can trigger the deep implement → challenge → fix → re-verify loop:
         `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`
-   - **Hard cap**: Maximum **3 review/fix rounds**. If severity 1–2 issues remain after round 3 (or require a `SPEC.md` redesign), stop, report `what failed` + `next fix` to the user (and let the main thread/coordinator log it in `HANDOFF.md`).
+   - **Hard cap**: Maximum **3 review/fix rounds**. If severity 1–2 issues remain after round 3 (or require a `<SPEC_PATH>` redesign), stop, report `what failed` + `next fix` to the user (and let the main thread/coordinator log it in `HANDOFF.md`).
 4. **Return**:
-   - Mapping of finding # → fix (`file:line` + test added) and **actual pasted test output** (at least the last 20 lines).
+   - Map each `REVIEW.md` finding # → fix (`file:line` + test added), paste **actual test output** (at least the last 20 lines), and remind to re-run `neon-review` in a fresh thread (which overwrites `REVIEW.md`).
