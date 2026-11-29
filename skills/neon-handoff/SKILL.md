@@ -8,7 +8,7 @@ description: Save concise state, half-done work with file:line, blockers, and th
 Preserve momentum across context resets or quota limits following `AGENTS.md` (or `NEON.md`) rules.
 
 1. **When to use & single-writer rule**:
-   - Prefer `/compact` first when a thread grows long (note Antigravity app's **512K** context ceiling and 5-hour/weekly quota windows).
+   - Prefer `/compact` first when a thread grows long (note Antigravity app's **512K** context ceiling and 5-hour/weekly quota windows); pass a targeted instruction when available (e.g., `/compact Preserve goal, owned paths, shared interfaces, test results, and next unfinished action`).
    - If `/compact` is unavailable, context remains crowded, or limits are imminent, run this skill from the **main thread / coordinator only** (parallel slice workers must never write `HANDOFF.md`).
 2. **Inspect current state**:
    - Run `git status`, note current branch/worktree, active wave/slice progress, and the last actual test run result.
