@@ -15,7 +15,7 @@ Bootstrap a repo for the `neon-*` workflow (recommended model: **Gemini 4 Neon Â
    - **If `AGENTS.md` already exists** (repo upgrade): audit it against the baseline below for missing **Test & Scratch Hygiene**, **Autonomy Gates**, **Prompt Injection Defense**, **Tool & Isolation Hygiene**, or volatile timestamps/active TODOs hurting implicit prompt caching, and propose a minimal non-destructive diff that preserves all existing repo-specific rules and commands.
    - Keep it **short and 100% static** at the top of prompts so Gemini implicit prompt caching applies (4,096+ tokens, up to 95% input discount) â€” never put timestamps, active task progress, or volatile TODOs here.
    - Include:
-     - **Commands**: exact build, typecheck, lint, and `<TEST_CMD>`.
+     - **Commands**: exact build, typecheck, lint, `<TEST_CMD>`, and (when `osv-scanner` is installed) `osv-scanner scan source -r .` as a fast, zero-LLM-quota dependency CVE scan.
      - **Done Means**: `<TEST_CMD>` passes, new tests cover changes, and **no test is ever loosened or skipped** to pass. If the repo has a UI, note the headless E2E command and state that live browser checks (`preview_*` / `/browser` in T3 Code & Antigravity, or `orca-cli` embedded browser in Orca) run only when requested by the user or approved in `SPEC.md`.
      - **Test & Scratch Hygiene**: keep all official tests in the repo's canonical test directories; run one-off probes, repros, or ad-hoc checks inline (`node -e`, `python3 -c`) or in `$TMPDIR` outside the repo (never inside the repo tree); enforce directory allowlisting via pre-commit/CI checks where practical instead of relying solely on prompt rules.
      - **Ownership** *(optional)*: map key directories/modules to owners or slice boundaries.
