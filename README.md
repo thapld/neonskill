@@ -138,7 +138,7 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
 ```
 1. Đọc `AGENTS.md`, `DECISIONS.md`, code liên quan → xuất **Codebase Map (≤10 dòng)** + **Top 3 file rủi ro nhất (`path:line`)**.
 2. **Adaptive Grill Gate**: hỏi ngược lại bạn (có `(Recommended)` đứng đầu) trước khi viết `SPEC.md`. Với bài toán lớn/nhiều ngã rẽ, bạn có thể chạy thẳng `/grill-me` trước hoặc cùng `/plan`.
-3. Lưu quyết định vào `DECISIONS.md`, chọn mode chạy, xuất `SPEC.md` (mặc định vertical slice; dùng **Expand → Migrate → Contract** cho refactor rộng) và **dừng chờ bạn duyệt**.
+3. Lưu quyết định vào `DECISIONS.md`, chọn mode chạy, xuất `SPEC.md` (mặc định vertical slice; dùng **Expand → Migrate → Contract** cho refactor rộng; kèm sẵn lệnh copy-paste cho Execute (`/goal`/`neon-teamwork`), Review, Fix, Escalate (`/boost` / dừng sau 3 vòng) và Ship) và **dừng chờ bạn duyệt**.
 
 ### Bước 3: Phối hợp theo từng môi trường (Antigravity / T3 Code / Orca)
 
