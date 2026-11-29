@@ -1,10 +1,17 @@
 # neonskill
 
-Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
 
 ---
 
-## Điểm mới nổi bật ở v2.6.0
+## Điểm mới nổi bật ở v2.6.1 & v2.6.0
+
+`v2.6.1` đóng gói sẵn **`neon-eval` Antigravity Plugin** (`plugins/neon-eval/`) để `bin/cli.mjs` và `install.sh` tự động cài/cập nhật vào `~/.gemini/config/plugins/neon-eval` (và `<project>/.agents/plugins/neon-eval` với `--project`, trừ khi truyền `--no-plugins`):
+- **Ngủ đông 100% (`{}`) trên mọi repo thường**: nếu repo không có thư mục `team/`, cả 3 hook (`SessionStart`, `PostToolUse`, `Stop`) trả `{}` ngay lập tức và **không tạo bất kỳ file nào**.
+- **Tự bật theo mức opt-in của từng repo**:
+  - Thêm `team/` (`team/lessons.md`) → tự kích hoạt `SessionStart` (`inject_lessons.py`) + `PostToolUse` (`log_failures.py`).
+  - Thêm `team/harness.json` (`{"fastTestCmd": "...", "stopHook": true}`) → kích hoạt thêm `Stop` guard (`no_done_while_red.py`).
+- **Tắt/bật toàn cục giữ qua mọi lần update**: dùng `agy plugin disable neon-eval` / `agy plugin enable neon-eval` (Antigravity lưu trong `config.json`), và bộ template `.agents/hooks.json` trong `skills/neon-eval/templates/hooks/` vẫn giữ nguyên cho các team muốn commit hook cục bộ vào repo.
 
 `v2.6.0` chia rõ làm **2 lớp** để giữ workflow hàng ngày gọn nhẹ nhưng vẫn sẵn sàng cho các đội làm **AI agent products**:
 
@@ -55,7 +62,7 @@ Hoặc dùng URL `git+https`:
 ```bash
 npx git+https://github.com/thapld/neonskill.git --global
 ```
-*(Cài toàn bộ 10 skill vào `~/.gemini/config/skills/neon-*` và `@verifier` vào `~/.gemini/config/agents/verifier.md`.)*
+*(Cài toàn bộ 10 skill vào `~/.gemini/config/skills/neon-*`, `@verifier` vào `~/.gemini/config/agents/verifier.md`, và plugin `neon-eval` vào `~/.gemini/config/plugins/neon-eval/`.)*
 
 ### 2. Cài cho Orca (dùng chung cho Claude, Codex, Antigravity, Gemini, Hermes...)
 ```bash
@@ -65,7 +72,7 @@ Hoặc cài cho **cả Antigravity/T3 Code lẫn Orca universal** cùng lúc:
 ```bash
 npx github:thapld/neonskill --target all
 ```
-*(Cài vào `~/.agents/skills/neon-*` + `~/.agents/agents/verifier.md` với `--orca`, hoặc cả hai vị trí `~/.gemini/config/...` và `~/.agents/...` với `--target all`.)*
+*(Cài vào `~/.agents/skills/neon-*` + `~/.agents/agents/verifier.md` với `--orca` — giữ `~/.agents` gọn, không đổ plugin Antigravity vào `~/.agents` — hoặc cài cả hai vị trí `~/.gemini/config/...` và `~/.agents/...` với `--target all`.)*
 
 ### 3. Cài riêng vào một project hiện tại (Antigravity, T3 Code & Orca đều tự nhận)
 ```bash
@@ -75,16 +82,17 @@ Hoặc chỉ định đường dẫn repo (hỗ trợ cả `--project <dir>` l�
 ```bash
 npx github:thapld/neonskill --project /duong/dan/toi/repo
 ```
-*(Cài vào `<repo>/.agents/skills/neon-*` và `<repo>/.agents/agents/verifier.md`.)*
+*(Cài vào `<repo>/.agents/skills/neon-*`, `<repo>/.agents/agents/verifier.md` và `<repo>/.agents/plugins/neon-eval/` trừ khi truyền `--no-plugins`.)*
 
 ### 4. Các tùy chọn `npx` khác
 ```bash
-npx github:thapld/neonskill --list                             # Liệt kê 10 skill & agent đi kèm
-npx github:thapld/neonskill --only=neon-init,neon-plan         # Chỉ cài/gỡ vài skill cụ thể (không đụng verifier.md)
-npx github:thapld/neonskill --no-agents                        # Chỉ cài/gỡ skills, bỏ qua agents/verifier.md
+npx github:thapld/neonskill --list                             # Liệt kê 10 skill, agent & plugin đi kèm
+npx github:thapld/neonskill --only=neon-init,neon-plan         # Chỉ cài/gỡ vài skill cụ thể (không đụng verifier.md/plugins)
+npx github:thapld/neonskill --no-agents                        # Bỏ qua agents/verifier.md khi cài/gỡ
+npx github:thapld/neonskill --no-plugins                       # Bỏ qua plugins (neon-eval) khi cài/gỡ
 npx github:thapld/neonskill --dry-run --target all             # Xem trước đường dẫn cài/gỡ, không ghi file
-npx github:thapld/neonskill --uninstall --target all           # Gỡ các skill neon-* và verifier.md đã cài
-npx github:thapld/neonskill --uninstall --project              # Gỡ các skill neon-* và verifier.md khỏi project hiện tại
+npx github:thapld/neonskill --uninstall --target all           # Gỡ các skill neon-*, verifier.md và plugin đã cài
+npx github:thapld/neonskill --uninstall --project              # Gỡ các skill neon-*, verifier.md và plugin khỏi project hiện tại
 ```
 
 ### 5. Cách cài bằng `install.sh` (nếu bạn clone repo)
@@ -92,13 +100,13 @@ npx github:thapld/neonskill --uninstall --project              # Gỡ các skill
 git clone https://github.com/thapld/neonskill.git
 cd neonskill
 ./install.sh --global                  # hoặc --orca | --target all | --project /path/to/repo
-./install.sh --symlink --global        # symlink cả neon-* và verifier.md để phát triển local
-./install.sh --uninstall --target all  # hỗ trợ --no-agents và --dry-run
+./install.sh --symlink --global        # symlink cả neon-*, verifier.md và plugins/neon-eval để phát triển local
+./install.sh --uninstall --target all  # hỗ trợ --no-agents, --no-plugins và --dry-run
 ```
 
 ## Cập nhật (`--update`) & Kiểm tra phiên bản (`--check`)
 
-Mỗi lần cài hoặc cập nhật, `neonskill` tự ghi file metadata ẩn `.neonskill.json` (lưu `version`, danh sách `skills`, `agents`, `updatedAt`) vào từng thư mục đích để theo dõi phiên bản và tự nhận diện khi nâng cấp.
+Mỗi lần cài hoặc cập nhật, `neonskill` tự ghi file metadata ẩn `.neonskill.json` (lưu `version`, danh sách `skills`, `agents`, `plugins`, `updatedAt`) vào từng thư mục đích để theo dõi phiên bản và tự nhận diện khi nâng cấp.
 
 ### Bằng `npx` (tự động nhận diện toàn bộ vị trí đã cài)
 ```bash
@@ -187,11 +195,12 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
    ```text
    /neon-eval Kiểm tra repo này, đo thời gian chạy <TEST_CMD> và đề xuất cấu hình hooks / team / evals phù hợp
    ```
-2. **Các thành phần có thể chọn cài** (chỉ ghi sau khi bạn duyệt):
-   - **Lifecycle Hooks (`.agents/hooks.json` + `.agents/hooks/*.py`)**:
-     - `SessionStart` (`inject_lessons.py`): tự tiêm tối đa 25 dòng bài học đang hoạt động từ `team/lessons.md`.
-     - `PostToolUse` (`log_failures.py`): ghi gọn tool call bị lỗi vào `team/failures.jsonl` (tự lọc secret).
-     - `Stop` (`no_done_while_red.py`, mặc định `"enabled": false`): chặn báo xong khi `<FAST_UNIT_CMD>` còn đỏ (kèm clean-tree guard, termination guard chỉ chạy ở `NO_TOOL_CALL`, và trần 3 lần thử). **Cảnh báo:** tuyệt đối **KHÔNG** bật blocking `Stop` hook nếu test suite dùng Docker/DB chậm hoặc mất > 15s!
+2. **Các thành phần hoạt động khi repo opt-in** (chỉ ghi vào repo sau khi bạn duyệt):
+   - **Plugin `neon-eval` (tự cài sẵn tại `~/.gemini/config/plugins/neon-eval/hooks.json`)** — hoặc bản repo-local `.agents/hooks.json` từ `skills/neon-eval/templates/hooks/`:
+     - `SessionStart` (`inject_lessons.py`): trả `{}` ở repo không có `team/lessons.md`; khi có, tiêm tối đa 25 dòng bài học đang hoạt động.
+     - `PostToolUse` (`log_failures.py`): trả `{}` ở repo không có thư mục `team/`; khi có, ghi gọn tool call bị lỗi vào `team/failures.jsonl` (tự lọc secret).
+     - `Stop` (`no_done_while_red.py`): trả `{}` ngay lập tức nếu thiếu `team/harness.json`, `stopHook` là `false`/thiếu, hoặc `fastTestCmd` rỗng (trừ khi đặt `NEON_TEST_CMD`). Chỉ chặn báo xong khi repo đặt `{"fastTestCmd": "<cmd <15s>", "stopHook": true}` trong `team/harness.json`, kèm clean-tree guard, `NO_TOOL_CALL` guard, timeout 45s và trần 3 lần thử. **Cảnh báo:** tuyệt đối **KHÔNG** bật `"stopHook": true` nếu test suite dùng Docker/DB chậm hoặc mất > 15s!
+     - Tắt/bật plugin toàn cục bằng `agy plugin disable neon-eval` / `agy plugin enable neon-eval` (lựa chọn được giữ qua các lần cập nhật `neonskill`).
    - **Reflective Memory & Tool Trajectory (`team/`)**:
      - Tách **User/Repo Facts** (`AGENTS.md`, `DECISIONS.md`) khỏi **Scoped Job Procedures** (`team/lessons.md` gắn `[scope: ...]`).
      - Lọc memory theo quyền & scope ở tầng tool **trước** khi đưa vào context (*"similar does not mean allowed"*); lưu crash-safe checkpoints cho pipeline dài.
@@ -224,6 +233,14 @@ neonskill/
 ├── .gitignore
 ├── agents/
 │   └── verifier.md
+├── plugins/
+│   └── neon-eval/
+│       ├── plugin.json
+│       ├── hooks.json
+│       └── hooks/
+│           ├── inject_lessons.py
+│           ├── log_failures.py
+│           └── no_done_while_red.py
 └── skills/
     ├── neon-cleanup/
     │   ├── SKILL.md
@@ -255,6 +272,7 @@ neonskill/
             │   └── no_done_while_red.py
             └── team/
                 ├── changelog.md
+                ├── harness.json
                 ├── lessons.md
                 └── scoreboard.md
 ```

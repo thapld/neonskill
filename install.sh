@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_SRC="$SCRIPT_DIR/skills"
 AGENTS_SRC="$SCRIPT_DIR/agents"
+PLUGINS_SRC="$SCRIPT_DIR/plugins"
 META_FILENAME=".neonskill.json"
 
 get_repo_version() {
@@ -17,15 +18,16 @@ get_repo_version() {
 usage() {
   cat <<'EOF'
 Usage:
-  ./install.sh --global                  Install into ~/.gemini/config/{skills,agents} (Antigravity / T3 Code)
+  ./install.sh --global                  Install into ~/.gemini/config/{skills,agents,plugins} (Antigravity / T3 Code)
   ./install.sh --orca                    Install into ~/.agents/{skills,agents} (Orca shared universal folder)
   ./install.sh --target <t>              Target for global install: antigravity | orca | universal | all
-  ./install.sh --project [repo-path]     Install into <repo-path>/.agents/{skills,agents} (default: .)
+  ./install.sh --project [repo-path]     Install into <repo-path>/.agents/{skills,agents,plugins} (default: .)
   ./install.sh --update                  Pull latest main (unless --no-pull) & update auto-detected or explicit target(s)
   ./install.sh --check                   Check installed targets & .neonskill.json versions vs local repo (read-only)
   ./install.sh --no-pull                 Skip git pull --ff-only during --update (offline or local/dirty clone)
-  ./install.sh --no-agents               Install/update/uninstall skills only without touching agents/verifier.md
-  ./install.sh --uninstall               Remove installed neon-* skills, verifier.md, and .neonskill.json from target(s)
+  ./install.sh --no-agents               Install/update/uninstall without touching agents/verifier.md
+  ./install.sh --no-plugins              Install/update/uninstall without touching plugins (e.g. neon-eval)
+  ./install.sh --uninstall               Remove installed neon-* skills, verifier.md, bundled plugins & .neonskill.json
   ./install.sh --dry-run                 Preview actions without writing or deleting files
   ./install.sh --symlink                 Symlink instead of copy (for local development)
   ./install.sh --copy                    Force copy even when updating a symlinked target
@@ -40,6 +42,7 @@ HAS_EXPLICIT_TARGET=0
 USE_SYMLINK=0
 FORCE_COPY=0
 NO_AGENTS=0
+NO_PLUGINS=0
 NO_PULL=0
 DRY_RUN=0
 
@@ -61,6 +64,20 @@ has_neon_skills() {
   local entry
   for entry in "$dir"/neon-*; do
     if [[ -e "$entry" || -L "$entry" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+has_neon_plugins() {
+  local dir="$1"
+  [[ -n "$dir" && -d "$dir" && -d "$PLUGINS_SRC" ]] || return 1
+  local plugin_dir name
+  for plugin_dir in "$PLUGINS_SRC"/*; do
+    [[ -d "$plugin_dir" && -f "$plugin_dir/plugin.json" ]] || continue
+    name="$(basename "$plugin_dir")"
+    if [[ -e "$dir/$name" || -L "$dir/$name" ]]; then
       return 0
     fi
   done
@@ -93,6 +110,55 @@ count_neon_skills() {
   echo "$count"
 }
 
+count_bundled_plugins() {
+  local count=0
+  if [[ -d "$PLUGINS_SRC" ]]; then
+    local plugin_dir
+    for plugin_dir in "$PLUGINS_SRC"/*; do
+      if [[ -d "$plugin_dir" && -f "$plugin_dir/plugin.json" ]]; then
+        count=$((count + 1))
+      fi
+    done
+  fi
+  echo "$count"
+}
+
+count_installed_plugins() {
+  local dir="$1"
+  local count=0
+  if [[ -n "$dir" && -d "$dir" && -d "$PLUGINS_SRC" ]]; then
+    local plugin_dir name
+    for plugin_dir in "$PLUGINS_SRC"/*; do
+      [[ -d "$plugin_dir" && -f "$plugin_dir/plugin.json" ]] || continue
+      name="$(basename "$plugin_dir")"
+      if [[ -e "$dir/$name" || -L "$dir/$name" ]]; then
+        count=$((count + 1))
+      fi
+    done
+  fi
+  echo "$count"
+}
+
+list_installed_plugins() {
+  local dir="$1"
+  local list=""
+  if [[ -n "$dir" && -d "$dir" && -d "$PLUGINS_SRC" ]]; then
+    local plugin_dir name
+    for plugin_dir in "$PLUGINS_SRC"/*; do
+      [[ -d "$plugin_dir" && -f "$plugin_dir/plugin.json" ]] || continue
+      name="$(basename "$plugin_dir")"
+      if [[ -e "$dir/$name" || -L "$dir/$name" ]]; then
+        if [[ -n "$list" ]]; then
+          list="${list}, ${name}"
+        else
+          list="${name}"
+        fi
+      fi
+    done
+  fi
+  echo "$list"
+}
+
 read_meta_field() {
   local meta_file="$1"
   local field="$2"
@@ -103,7 +169,8 @@ read_meta_field() {
 write_meta() {
   local skill_dest="$1"
   local agent_dest="$2"
-  local version="$3"
+  local plugin_dest="$3"
+  local version="$4"
   local meta_file="$skill_dest/$META_FILENAME"
   local updated_at
   updated_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
@@ -138,6 +205,22 @@ write_meta() {
     done
   fi
 
+  local plugins_json=""
+  if [[ -n "$plugin_dest" && -d "$PLUGINS_SRC" ]]; then
+    for entry in "$PLUGINS_SRC"/*; do
+      [[ -d "$entry" && -f "$entry/plugin.json" ]] || continue
+      name="$(basename "$entry")"
+      if [[ -e "$plugin_dest/$name" || -L "$plugin_dest/$name" ]]; then
+        if [[ -n "$plugins_json" ]]; then
+          plugins_json="${plugins_json},
+    \"${name}\""
+        else
+          plugins_json="    \"${name}\""
+        fi
+      fi
+    done
+  fi
+
   {
     printf '{\n'
     printf '  "version": "%s",\n' "$version"
@@ -151,6 +234,11 @@ write_meta() {
     else
       printf '  "agents": [],\n'
     fi
+    if [[ -n "$plugins_json" ]]; then
+      printf '  "plugins": [\n%s\n  ],\n' "$plugins_json"
+    else
+      printf '  "plugins": [],\n'
+    fi
     printf '  "updatedAt": "%s"\n' "$updated_at"
     printf '}\n'
   } > "$meta_file"
@@ -159,7 +247,8 @@ write_meta() {
 add_unique_target() {
   local s_dir="$1"
   local a_dir="$2"
-  local m_mode="$3"
+  local p_dir="$3"
+  local m_mode="$4"
   local existing
   for existing in "${SKILL_DESTS[@]+"${SKILL_DESTS[@]}"}"; do
     if [[ "$existing" == "$s_dir" ]]; then
@@ -168,6 +257,7 @@ add_unique_target() {
   done
   SKILL_DESTS+=("$s_dir")
   AGENT_DESTS+=("$a_dir")
+  PLUGIN_DESTS+=("$p_dir")
   TARGET_MODES+=("$m_mode")
 }
 
@@ -235,6 +325,10 @@ while [[ $# -gt 0 ]]; do
       NO_AGENTS=1
       shift
       ;;
+    --no-plugins)
+      NO_PLUGINS=1
+      shift
+      ;;
     --no-pull)
       NO_PULL=1
       shift
@@ -291,20 +385,21 @@ REPO_VERSION="$(get_repo_version)"
 
 SKILL_DESTS=()
 AGENT_DESTS=()
+PLUGIN_DESTS=()
 TARGET_MODES=()
 
 resolve_explicit_targets() {
   if [[ "$MODE" == "global" ]]; then
     case "$TARGET" in
       antigravity)
-        add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "global"
+        add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
         ;;
       orca)
-        add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "global"
+        add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
         ;;
       all)
-        add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "global"
-        add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "global"
+        add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
+        add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
         ;;
     esac
   elif [[ "$MODE" == "project" ]]; then
@@ -313,7 +408,7 @@ resolve_explicit_targets() {
       exit 1
     fi
     ABS_REPO="$(cd "$TARGET_REPO" && pwd)"
-    add_unique_target "$ABS_REPO/.agents/skills" "$ABS_REPO/.agents/agents" "project"
+    add_unique_target "$ABS_REPO/.agents/skills" "$ABS_REPO/.agents/agents" "$ABS_REPO/.agents/plugins" "project"
   fi
 }
 
@@ -321,13 +416,14 @@ if [[ "$ACTION" == "check" ]]; then
   if [[ "$HAS_EXPLICIT_TARGET" -eq 1 ]]; then
     resolve_explicit_targets
   else
-    add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "global"
-    add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "global"
-    add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "project"
+    add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
+    add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
+    add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "$(pwd)/.agents/plugins" "project"
   fi
 
   bundled_count="$(count_neon_skills "$SKILLS_SRC")"
-  echo "neonskill local repo version: v$REPO_VERSION ($bundled_count bundled skills)"
+  bundled_plugins_count="$(count_bundled_plugins)"
+  echo "neonskill local repo version: v$REPO_VERSION ($bundled_count bundled skills, $bundled_plugins_count bundled plugins)"
   echo ""
 
   any_installed=0
@@ -335,9 +431,11 @@ if [[ "$ACTION" == "check" ]]; then
   for idx in "${!SKILL_DESTS[@]}"; do
     SKILL_DEST="${SKILL_DESTS[$idx]}"
     AGENT_DEST="${AGENT_DESTS[$idx]}"
+    PLUGIN_DEST="${PLUGIN_DESTS[$idx]}"
     count="$(count_neon_skills "$SKILL_DEST")"
+    plugin_count="$(count_installed_plugins "$PLUGIN_DEST")"
     echo "Target: $SKILL_DEST"
-    if [[ "$count" -eq 0 ]]; then
+    if [[ "$count" -eq 0 && "$plugin_count" -eq 0 ]]; then
       echo "  status:    not installed"
       continue
     fi
@@ -365,6 +463,14 @@ if [[ "$ACTION" == "check" ]]; then
     else
       echo "  agent:     verifier.md not installed"
     fi
+    if [[ -n "$PLUGIN_DEST" ]]; then
+      plugin_names="$(list_installed_plugins "$PLUGIN_DEST")"
+      if [[ -n "$plugin_names" ]]; then
+        echo "  plugins:   $plugin_names ($plugin_count/$bundled_plugins_count in $PLUGIN_DEST)"
+      else
+        echo "  plugins:   none (0/$bundled_plugins_count in $PLUGIN_DEST)"
+      fi
+    fi
     if [[ -n "$updated_at" ]]; then
       echo "  updatedAt: $updated_at"
     fi
@@ -382,14 +488,14 @@ if [[ "$ACTION" == "check" ]]; then
 fi
 
 if [[ "$ACTION" == "update" && "$HAS_EXPLICIT_TARGET" -eq 0 ]]; then
-  if has_neon_skills "$HOME/.gemini/config/skills"; then
-    add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "global"
+  if has_neon_skills "$HOME/.gemini/config/skills" || has_neon_plugins "$HOME/.gemini/config/plugins"; then
+    add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
   fi
   if has_neon_skills "$HOME/.agents/skills"; then
-    add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "global"
+    add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
   fi
-  if has_neon_skills "$(pwd)/.agents/skills"; then
-    add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "project"
+  if has_neon_skills "$(pwd)/.agents/skills" || has_neon_plugins "$(pwd)/.agents/plugins"; then
+    add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "$(pwd)/.agents/plugins" "project"
   fi
   if [[ "${#SKILL_DESTS[@]}" -eq 0 ]]; then
     echo "No existing neonskill installations found in ~/.gemini/config/skills, ~/.agents/skills, or $(pwd)/.agents/skills."
@@ -407,6 +513,7 @@ fi
 for idx in "${!SKILL_DESTS[@]}"; do
   SKILL_DEST="${SKILL_DESTS[$idx]}"
   AGENT_DEST="${AGENT_DESTS[$idx]}"
+  PLUGIN_DEST="${PLUGIN_DESTS[$idx]}"
   TARGET_MODE="${TARGET_MODES[$idx]}"
 
   if [[ "$ACTION" == "uninstall" ]]; then
@@ -436,6 +543,23 @@ for idx in "${!SKILL_DESTS[@]}"; do
           echo "  would remove $name -> $dst"
         else
           rm -f "$dst"
+          echo "  removed $name -> $dst"
+        fi
+      done
+    fi
+
+    if [[ "$NO_PLUGINS" -eq 0 && -n "$PLUGIN_DEST" && -d "$PLUGINS_SRC" ]]; then
+      echo "${PREFIX}Removing plugins ($TARGET_MODE) from $PLUGIN_DEST"
+      for plugin_dir in "$PLUGINS_SRC"/*; do
+        [[ -d "$plugin_dir" && -f "$plugin_dir/plugin.json" ]] || continue
+        name="$(basename "$plugin_dir")"
+        dst="$PLUGIN_DEST/$name"
+        if [[ ! -e "$dst" && ! -L "$dst" ]]; then
+          echo "  skip (not installed) $name"
+        elif [[ "$DRY_RUN" -eq 1 ]]; then
+          echo "  would remove $name -> $dst"
+        else
+          rm -rf "$dst"
           echo "  removed $name -> $dst"
         fi
       done
@@ -521,11 +645,39 @@ for idx in "${!SKILL_DESTS[@]}"; do
       done
     fi
 
+    if [[ "$NO_PLUGINS" -eq 0 && -n "$PLUGIN_DEST" && -d "$PLUGINS_SRC" ]]; then
+      echo "${PREFIX}${verb} plugins ($TARGET_MODE) -> $PLUGIN_DEST"
+      if [[ "$DRY_RUN" -eq 0 ]]; then
+        mkdir -p "$PLUGIN_DEST"
+      fi
+      for plugin_dir in "$PLUGINS_SRC"/*; do
+        [[ -d "$plugin_dir" && -f "$plugin_dir/plugin.json" ]] || continue
+        name="$(basename "$plugin_dir")"
+        dst="$PLUGIN_DEST/$name"
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+          if [[ "$target_symlink" -eq 1 ]]; then
+            echo "  would link $name -> $dst"
+          else
+            echo "  ${would_verb} $name -> $dst"
+          fi
+        else
+          rm -rf "$dst"
+          if [[ "$target_symlink" -eq 1 ]]; then
+            ln -s "$plugin_dir" "$dst"
+            echo "  linked $name -> $dst"
+          else
+            cp -Rp "$plugin_dir" "$dst"
+            echo "  ${done_verb} $name -> $dst"
+          fi
+        fi
+      done
+    fi
+
     meta_file="$SKILL_DEST/$META_FILENAME"
     if [[ "$DRY_RUN" -eq 1 ]]; then
       echo "  would write $META_FILENAME (v${REPO_VERSION}) -> $meta_file"
     else
-      write_meta "$SKILL_DEST" "$AGENT_DEST" "$REPO_VERSION"
+      write_meta "$SKILL_DEST" "$AGENT_DEST" "$PLUGIN_DEST" "$REPO_VERSION"
       echo "  wrote $META_FILENAME (v${REPO_VERSION}) -> $meta_file"
     fi
   fi
@@ -534,11 +686,14 @@ done
 if [[ "$NO_AGENTS" -eq 1 ]]; then
   echo "${PREFIX}Skipped agents (--no-agents)."
 fi
+if [[ "$NO_PLUGINS" -eq 1 ]]; then
+  echo "${PREFIX}Skipped plugins (--no-plugins)."
+fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "Dry-run complete. No files were written or deleted."
 elif [[ "$ACTION" == "uninstall" ]]; then
   echo "Uninstall complete."
 else
-  echo "Done (v${REPO_VERSION}). Open a new thread/session in Antigravity, T3 Code, or Orca to load the updated skills & @verifier agent."
+  echo "Done (v${REPO_VERSION}). Open a new thread/session in Antigravity, T3 Code, or Orca to load the updated skills, @verifier agent & neon-eval plugin."
 fi

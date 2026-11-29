@@ -1,7 +1,7 @@
 {
   "name": "neonskill",
-  "version": "2.6.0",
-  "description": "10-skill + @verifier Gemini 4 Neon workflow suite for Antigravity, T3 Code, and Orca (neon-cleanup, neon-init, neon-plan, neon-slice, neon-teamwork, neon-review, neon-fix, neon-ship, neon-handoff, neon-eval).",
+  "version": "2.6.1",
+  "description": "10-skill + @verifier + neon-eval plugin Gemini 4 Neon workflow suite for Antigravity, T3 Code, and Orca (neon-cleanup, neon-init, neon-plan, neon-slice, neon-teamwork, neon-review, neon-fix, neon-ship, neon-handoff, neon-eval).",
   "type": "module",
   "bin": {
     "neonskill": "./bin/cli.mjs"
@@ -10,6 +10,7 @@
     "bin",
     "skills",
     "agents",
+    "plugins",
     "install.sh",
     "README.md"
   ],

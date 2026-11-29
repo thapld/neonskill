@@ -11,7 +11,7 @@ Một agent product ổn định tách rõ **Prompt** (nói model *cần làm g�
 | Lớp | Thành phần | Vai trò |
 | :--- | :--- | :--- |
 | **Prompt / Steering** | `AGENTS.md`, `DECISIONS.md`, `SKILL.md` | Hướng dẫn tĩnh (100% static để giữ Gemini implicit prompt caching 95%) |
-| **Deterministic Harness** | `.agents/hooks.json`, `evals/run_golden.py`, `pre-commit`/CI | Chặn hoàn thành khi test nhanh còn đỏ, log lỗi công cụ, ép giới hạn vòng lặp |
+| **Deterministic Harness** | Plugin `neon-eval` (`hooks.json`) / `.agents/hooks.json`, `team/harness.json`, `evals/run_golden.py` | Chặn hoàn thành khi test nhanh còn đỏ, log lỗi công cụ, ép giới hạn vòng lặp |
 | **Reflective Memory** | `team/lessons.md`, `team/failures.jsonl` | Tách biệt **sự thật bền vững** (repo facts) và **bài học quy trình theo scope** |
 | **A/B Tuning & Governance** | `critic`, `scribe`, `grader`, `team/scoreboard.md`, `team/changelog.md` | Đo A vs B bằng golden suite bất biến, giữ thay đổi chỉ khi điểm tăng và chi phí `<= +10%` |
 
@@ -36,14 +36,18 @@ Một agent product ổn định tách rõ **Prompt** (nói model *cần làm g�
 
 ---
 
-## 2. Chi tiết 3 Lifecycle Hooks & Contract JSON của Antigravity
+## 2. Chi tiết 3 Lifecycle Hooks, Native Plugin & Contract JSON của Antigravity
 
-> Tham chiếu chính thức: `agy-customizations/docs/hooks.md`.
-> **Lưu ý cực quan trọng về đường dẫn & JSON:**
-> - File cấu hình đặt tại `.agents/hooks.json`.
-> - Tiến trình hook chạy với **working directory là `.agents/`** (thư mục chứa `hooks.json`), còn đường dẫn workspace thật của agent nằm trong payload `stdin` (`cwd` và `workspacePaths[0]`). Các script mẫu trong `templates/hooks/` đều dùng `resolve_workspace(payload)` để tự định vị đúng gốc repo.
-> - Mọi key JSON trong `stdin` / `stdout` đều dùng **camelCase** (protojson).
-> - Trên Windows, nếu máy không có alias `python3`, đổi `python3` trong `hooks.json` thành `python` hoặc `py -3`.
+> Tham chiếu chính thức: `agy-customizations/docs/plugins.md` & `hooks.md`.
+> **Cách cài đặt & phạm vi kích hoạt (Antigravity Plugin vs. Repo-local):**
+> - Khi cài `neonskill`, plugin **`neon-eval`** được cài tự động vào `~/.gemini/config/plugins/neon-eval/` (hoặc `<project>/.agents/plugins/neon-eval/` với `--project`, trừ khi dùng `--no-plugins`), với `hooks.json` đặt **trực tiếp tại thư mục gốc plugin** (theo chuẩn native plugin của Antigravity).
+> - **Hoàn toàn vô hình ở repo thường**: cả 3 hook đều đọc workspace từ `stdin` (`workspacePaths[0]` / `cwd`) và trả `{}` ngay lập tức (không tạo bất kỳ file nào) nếu repo chưa có thư mục `team/`.
+> - **Tự kích hoạt theo từng mức opt-in trong repo**:
+>   1. Có `team/` + `team/lessons.md` → bật `SessionStart` (`inject_lessons.py`) + `PostToolUse` (`log_failures.py`).
+>   2. Có `team/harness.json` với `{"fastTestCmd": "...", "stopHook": true}` → bật thêm `Stop` guard (`no_done_while_red.py`).
+> - **Bật/tắt toàn cục**: dùng `agy plugin disable neon-eval` / `agy plugin enable neon-eval` (Antigravity lưu lựa chọn trong `config.json`, giữ nguyên qua các lần `--update` của `neonskill`).
+> - **Repo-local `.agents/hooks.json`**: bộ template trong `skills/neon-eval/templates/hooks/` vẫn được giữ lại và đồng bộ hoàn toàn nếu team muốn commit hook cục bộ vào `.agents/hooks.json` thay vì dùng global plugin.
+> - **Lưu ý kỹ thuật**: tiến trình hook chạy với CWD là thư mục chứa `hooks.json` (thư mục plugin hoặc `.agents/`), còn workspace thật nằm trong payload `stdin` (`cwd` và `workspacePaths[0]`). Mọi script đều dùng `resolve_workspace(payload)` để định vị gốc repo; mọi JSON key dùng **camelCase**. Trên Windows, nếu máy không có `python3`, có thể sửa lệnh sang `python` / `py -3` hoặc tắt bằng `config.json` / `agy plugin disable neon-eval`.
 
 ### 2.1 `SessionStart` (`inject_lessons.py`)
 - **Cấu trúc trong `hooks.json`**: Mảng phẳng các handler object (không bọc `matcher`).
@@ -65,16 +69,17 @@ Một agent product ổn định tách rõ **Prompt** (nói model *cần làm g�
 ### 2.2 `PostToolUse` (`log_failures.py`)
 - **Cấu trúc trong `hooks.json`**: Bọc theo nhóm `matcher` regex (ví dụ `"run_command|edit_file|write_file"`) + mảng `hooks`.
 - **`stdin` nhận được**: `toolCall` (`id`, `name`, `args`), `stepIdx`, `error` (chỉ có khi tool lỗi), `conversationId`, `cwd`, `workspacePaths`.
-- **Hành vi**: Chỉ ghi vào `team/failures.jsonl` khi `error` khác rỗng; tự lọc bớt chuỗi giống API key/token (`AIza...`, `sk-...`, `ghp_...`, `Bearer ...`).
+- **Hành vi**: Nếu repo chưa có thư mục `team/`, trả `{}` ngay mà **không** tự tạo `team/` hay `failures.jsonl`. Khi `team/` tồn tại và `error` khác rỗng, ghi gọn vào `team/failures.jsonl` và tự lọc chuỗi giống API key/token (`AIza...`, `sk-...`, `ghp_...`, `Bearer ...`).
 - **Output `stdout` chuẩn**: Luôn trả `{}`.
 
-### 2.3 `Stop` (`no_done_while_red.py`) — Mặc định TẮT (`"enabled": false`)
-- **Cấu trúc trong `hooks.json`**: Mảng phẳng các handler object.
+### 2.3 `Stop` (`no_done_while_red.py`) — Opt-in chặt chẽ qua `team/harness.json`
+- **Cấu trúc trong `hooks.json`**: Mảng phẳng các handler object. Được bật sẵn trong plugin `plugins/neon-eval/hooks.json` (và mặc định `"enabled": false` ở template `.agents/hooks.json` riêng lẻ) nhưng **đóng băng hoàn toàn theo từng repo**.
 - **`stdin` nhận được**: `executionNum`, `terminationReason` (`"NO_TOOL_CALL"`, `"USER_CANCELED"`, `"ERROR"`, `"MAX_INVOCATIONS"`...), `continuationActive`, `fullyIdle`, `conversationId`, `cwd`.
-- **3 Lớp an toàn bắt buộc**:
-  1. Chỉ chạy khi `terminationReason == "NO_TOOL_CALL"` — không bao giờ chặn khi người dùng bấm Cancel (`USER_CANCELED`) hoặc khi hit limit/error.
-  2. **Clean-tree guard**: nếu `git status --porcelain` sạch (chỉ hỏi đáp / đọc code), trả `{}` ngay mà không chạy test.
-  3. **Hard cap 3 lần (`MAX_ATTEMPTS = 3`)** theo `conversationId` + timeout `45s`, tránh vòng lặp vô hạn.
+- **4 Lớp an toàn bắt buộc**:
+  1. **Per-repo opt-in guard (`team/harness.json`)**: đọc `<repo>/team/harness.json`; nếu thiếu file, hoặc `stopHook` không phải `true`, hoặc `fastTestCmd` rỗng (và biến môi trường `NEON_TEST_CMD` chưa đặt), trả `{}` ngay lập tức **không chạy bất kỳ lệnh nào**.
+  2. Chỉ chạy khi `terminationReason == "NO_TOOL_CALL"` — không bao giờ chặn khi người dùng bấm Cancel (`USER_CANCELED`) hoặc khi hit limit/error.
+  3. **Clean-tree guard**: nếu `git status --porcelain` sạch (chỉ hỏi đáp / đọc code), trả `{}` ngay mà không chạy test.
+  4. **Hard cap 3 lần (`MAX_ATTEMPTS = 3`)** theo `conversationId` + timeout `45s`, tránh vòng lặp vô hạn.
 - **Output `stdout` chuẩn**:
   - Cho dừng: `{}`
   - Ép sửa tiếp khi test nhanh đỏ:
@@ -173,9 +178,9 @@ Khi dùng `/automation` để chạy review tuần (ví dụ `CRON_TZ=Asia/Ho_Ch
   > Tạo `/automation` hàng tuần vào Thứ Hai 09:00: chạy `python3 evals/run_golden.py`, tóm tắt `team/failures.jsonl` tuần qua theo `@critic`, ghi đề xuất 1 thay đổi vào `team/changelog.md` chờ người duyệt (tuyệt đối không sửa `evals/` hay tự merge). Nhớ chạy Test Run 1 lần để lưu `agent_permissions`.
 
 ### Lộ trình triển khai 7 ngày (7-Day Rollout)
-- **Ngày 1**: Chạy `P1` bật `SessionStart` + `PostToolUse` + `team/` (giữ `Stop` hook tắt nếu test > 15s hoặc chưa sẵn sàng).
+- **Ngày 1**: Chạy `P1` tạo `team/` (`lessons.md`, `harness.json` với `"stopHook": false`, `scoreboard.md`, `changelog.md`) — plugin `neon-eval` tự động bật `SessionStart` + `PostToolUse` cho repo mà không cần copy `hooks.json` (hoặc cài `.agents/hooks.json` nếu team không dùng global plugin).
 - **Ngày 2**: Chạy `P2` tạo 3–5 golden cases từ lỗi thật và chạy baseline `A` lưu vào `team/scoreboard.md`.
 - **Ngày 3–4**: Làm việc bình thường với `neon-plan` → `neon-slice` → `neon-review`; cuối mỗi ngày chạy `P3` (`@scribe`) gom `LESSON:` vào `team/lessons.md`.
 - **Ngày 5**: Nếu app có AI memory/RAG hoặc multi-step pipeline, chạy `P6` + `P7` để khóa scope recall & crash-safe checkpoints.
-- **Ngày 6**: Nếu unit suite chạy `< 15s`, thử bật `"enabled": true` cho `neon-eval-stop-guard` trong `.agents/hooks.json` với `<FAST_UNIT_CMD>`.
+- **Ngày 6**: Nếu unit suite chạy `< 15s`, bật `"stopHook": true` + `"fastTestCmd": "<FAST_UNIT_CMD>"` trong `team/harness.json` (và `"enabled": true` nếu dùng `.agents/hooks.json` cục bộ).
 - **Ngày 7**: Chạy `P4` → `P5` thử nghiệm A/B đầu tiên và cài `P8` (`/automation` Thứ Hai + Test Run lưu quyền).

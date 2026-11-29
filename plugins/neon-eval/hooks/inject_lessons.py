@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Antigravity SessionStart hook: inject concise active lessons from team/lessons.md."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+MAX_LESSON_LINES = 25
+MAX_CHARS = 2400
+
+
+def resolve_workspace(payload: dict) -> Path | None:
+    """Resolve the workspace root from hook stdin payload or safe CWD fallback."""
+    candidates: list[Path] = []
+    for item in payload.get("workspacePaths") or []:
+        if isinstance(item, str) and item:
+            p = Path(item)
+            if p.is_dir() and p not in candidates:
+                candidates.append(p)
+    cwd = payload.get("cwd")
+    cwd_path = Path(cwd) if isinstance(cwd, str) and cwd and Path(cwd).is_dir() else None
+
+    ordered: list[Path] = []
+    if cwd_path is not None:
+        ordered.append(cwd_path)
+    for p in candidates:
+        if p not in ordered:
+            ordered.append(p)
+
+    for cand in ordered:
+        if (cand / "team").is_dir():
+            return cand
+    if candidates:
+        return candidates[0]
+    if cwd_path is not None:
+        return cwd_path
+
+    if os.environ.get("PLUGIN_ROOT"):
+        return None
+    here = Path.cwd()
+    if here.name in {".agents", ".agent", "_agents", "_agent"}:
+        return here.parent
+    if (here / "plugin.json").is_file() or (here.parent / "plugin.json").is_file():
+        return None
+    return here
+
+
+def extract_lessons(lessons_path: Path) -> str:
+    """Return active bullet lines from team/lessons.md, bounded for prompt cache."""
+    if not lessons_path.is_file():
+        return ""
+    lines: list[str] = []
+    for raw in lessons_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("<!--"):
+            continue
+        if stripped.startswith(("- ", "* ")):
+            lines.append(stripped)
+        if len(lines) >= MAX_LESSON_LINES:
+            break
+    if not lines:
+        return ""
+    text = "\n".join(lines)
+    if len(text) > MAX_CHARS:
+        text = text[: MAX_CHARS - 3].rstrip() + "..."
+    return text
+
+
+def main() -> int:
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        print("{}")
+        return 0
+
+    workspace = resolve_workspace(payload)
+    if workspace is None:
+        print("{}")
+        return 0
+
+    lessons_path = workspace / "team" / "lessons.md"
+    if not lessons_path.is_file():
+        print("{}")
+        return 0
+
+    lessons_text = extract_lessons(lessons_path)
+    if not lessons_text:
+        print("{}")
+        return 0
+
+    out = {
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": (
+                        "Active project lessons from team/lessons.md "
+                        "(apply scoped lessons; verify against current files):\n"
+                        + lessons_text
+                    )
+                }
+            }
+        ]
+    }
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

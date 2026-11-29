@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Antigravity Stop hook: block premature completion while fast tests are red.
 
-Opt-in only! Disabled by default in hooks.json. Never enable for slow Docker/DB suites.
+Strictly per-repo opt-in via <repo>/team/harness.json:
+  {"fastTestCmd": "<fast unit test cmd>", "stopHook": true}
+or NEON_TEST_CMD env var. Dormant ({}) in all other repositories.
 """
 
 from __future__ import annotations
@@ -15,25 +17,59 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Set this during neon-eval setup to a FAST (< 15s) test command, e.g.:
+# Optional fallback when copying standalone hooks into a single repo:
 # DEFAULT_TEST_CMD = "npm run test:unit"
 DEFAULT_TEST_CMD = ""
 MAX_ATTEMPTS = 3
 TIMEOUT_SECONDS = 45
 
 
-def resolve_workspace(payload: dict) -> Path:
-    """Resolve the workspace root from hook stdin payload or CWD fallback."""
-    cwd = payload.get("cwd")
-    if isinstance(cwd, str) and cwd and Path(cwd).is_dir():
-        return Path(cwd)
+def resolve_workspace(payload: dict) -> Path | None:
+    """Resolve the workspace root from hook stdin payload or safe CWD fallback."""
+    candidates: list[Path] = []
     for item in payload.get("workspacePaths") or []:
-        if isinstance(item, str) and item and Path(item).is_dir():
-            return Path(item)
+        if isinstance(item, str) and item:
+            p = Path(item)
+            if p.is_dir() and p not in candidates:
+                candidates.append(p)
+    cwd = payload.get("cwd")
+    cwd_path = Path(cwd) if isinstance(cwd, str) and cwd and Path(cwd).is_dir() else None
+
+    ordered: list[Path] = []
+    if cwd_path is not None:
+        ordered.append(cwd_path)
+    for p in candidates:
+        if p not in ordered:
+            ordered.append(p)
+
+    for cand in ordered:
+        if (cand / "team").is_dir():
+            return cand
+    if candidates:
+        return candidates[0]
+    if cwd_path is not None:
+        return cwd_path
+
+    if os.environ.get("PLUGIN_ROOT"):
+        return None
     here = Path.cwd()
     if here.name in {".agents", ".agent", "_agents", "_agent"}:
         return here.parent
+    if (here / "plugin.json").is_file() or (here.parent / "plugin.json").is_file():
+        return None
     return here
+
+
+def load_harness_config(workspace: Path) -> dict:
+    """Read <workspace>/team/harness.json safely, returning {} if missing/invalid."""
+    harness_path = workspace / "team" / "harness.json"
+    if not harness_path.is_file():
+        return {}
+    try:
+        data = json.loads(harness_path.read_text(encoding="utf-8", errors="replace"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
 
 def has_uncommitted_changes(workspace: Path) -> bool:
@@ -54,8 +90,9 @@ def has_uncommitted_changes(workspace: Path) -> bool:
         return False
 
 
-def state_path_for(conversation_id: str) -> Path:
-    digest = hashlib.sha256((conversation_id or "default").encode("utf-8")).hexdigest()[:16]
+def state_path_for(workspace: Path, conversation_id: str) -> Path:
+    key = f"{workspace.resolve()}:{conversation_id or 'default'}"
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
     return Path(tempfile.gettempdir()) / f"neonskill-stop-{digest}.json"
 
 
@@ -97,18 +134,30 @@ def main() -> int:
         print("{}")
         return 0
 
-    test_cmd_str = os.environ.get("NEON_TEST_CMD", DEFAULT_TEST_CMD).strip()
+    workspace = resolve_workspace(payload)
+    if workspace is None:
+        print("{}")
+        return 0
+
+    env_cmd = os.environ.get("NEON_TEST_CMD", "").strip()
+    harness = load_harness_config(workspace)
+    harness_cmd = ""
+    if harness.get("stopHook") is True:
+        raw_cmd = harness.get("fastTestCmd")
+        if isinstance(raw_cmd, str):
+            harness_cmd = raw_cmd.strip()
+
+    test_cmd_str = env_cmd or harness_cmd or DEFAULT_TEST_CMD.strip()
     if not test_cmd_str:
         print("{}")
         return 0
 
-    workspace = resolve_workspace(payload)
     if not has_uncommitted_changes(workspace):
         print("{}")
         return 0
 
     conv_id = str(payload.get("conversationId") or "default")
-    counter_file = state_path_for(conv_id)
+    counter_file = state_path_for(workspace, conv_id)
     attempts = read_attempts(counter_file)
     if attempts >= MAX_ATTEMPTS:
         write_attempts(counter_file, 0)

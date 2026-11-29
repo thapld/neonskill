@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -14,17 +15,39 @@ SECRET_RE = re.compile(
 )
 
 
-def resolve_workspace(payload: dict) -> Path:
-    """Resolve the workspace root from hook stdin payload or CWD fallback."""
-    cwd = payload.get("cwd")
-    if isinstance(cwd, str) and cwd and Path(cwd).is_dir():
-        return Path(cwd)
+def resolve_workspace(payload: dict) -> Path | None:
+    """Resolve the workspace root from hook stdin payload or safe CWD fallback."""
+    candidates: list[Path] = []
     for item in payload.get("workspacePaths") or []:
-        if isinstance(item, str) and item and Path(item).is_dir():
-            return Path(item)
+        if isinstance(item, str) and item:
+            p = Path(item)
+            if p.is_dir() and p not in candidates:
+                candidates.append(p)
+    cwd = payload.get("cwd")
+    cwd_path = Path(cwd) if isinstance(cwd, str) and cwd and Path(cwd).is_dir() else None
+
+    ordered: list[Path] = []
+    if cwd_path is not None:
+        ordered.append(cwd_path)
+    for p in candidates:
+        if p not in ordered:
+            ordered.append(p)
+
+    for cand in ordered:
+        if (cand / "team").is_dir():
+            return cand
+    if candidates:
+        return candidates[0]
+    if cwd_path is not None:
+        return cwd_path
+
+    if os.environ.get("PLUGIN_ROOT"):
+        return None
     here = Path.cwd()
     if here.name in {".agents", ".agent", "_agents", "_agent"}:
         return here.parent
+    if (here / "plugin.json").is_file() or (here.parent / "plugin.json").is_file():
+        return None
     return here
 
 
@@ -61,10 +84,16 @@ def main() -> int:
         return 0
 
     workspace = resolve_workspace(payload)
-    team_dir = workspace / "team"
-    team_dir.mkdir(parents=True, exist_ok=True)
-    failures_file = team_dir / "failures.jsonl"
+    if workspace is None:
+        print("{}")
+        return 0
 
+    team_dir = workspace / "team"
+    if not team_dir.is_dir():
+        print("{}")
+        return 0
+
+    failures_file = team_dir / "failures.jsonl"
     tool_call = payload.get("toolCall") or {}
     entry = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

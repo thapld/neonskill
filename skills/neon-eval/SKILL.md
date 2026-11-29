@@ -7,36 +7,51 @@ description: Opt-in harness, lifecycle hooks, reflective memory, tool-trajectory
 
 Set up and operate an opt-in continuous-improvement harness around `neonskill` (recommended model: **Gemini 4 Neon · HIGH**). Read [references/harness-and-evals-guide.md](./references/harness-and-evals-guide.md) when configuring hooks, reflective memory, or scheduled A/B tuning in detail.
 
-## 0. Opt-In vs. Skip Gate (Mandatory)
+## 0. Built-In Antigravity Plugin vs. Per-Repo Opt-In Gate (Mandatory)
 
+Installing `neonskill` now ships the **`neon-eval` Antigravity Plugin** automatically at `~/.gemini/config/plugins/neon-eval/hooks.json` (and `<project>/.agents/plugins/neon-eval/hooks.json` with `--project`, unless `--no-plugins` is passed).
+
+- **Zero overhead in regular repos**: all 3 plugin hooks inspect the active repo via `stdin` (`workspacePaths[0]` / `cwd`) and emit `{}` immediately without creating any files when `team/` does not exist.
+- **Automatic activation on opt-in**:
+  - Adding `team/` + `team/lessons.md` activates `SessionStart` (`inject_lessons.py`) and `PostToolUse` (`log_failures.py`).
+  - Adding `team/harness.json` with `{"fastTestCmd": "<fast unit cmd>", "stopHook": true}` activates the `Stop` guard (`no_done_while_red.py`). If `team/harness.json` is missing, `stopHook` is `false`/missing, or `fastTestCmd` is empty (and `NEON_TEST_CMD` is unset), `no_done_while_red.py` emits `{}` without running any command.
+- **Global toggle**: toggle the plugin anytime with `agy plugin disable neon-eval` / `agy plugin enable neon-eval` (stored in `config.json`, so your choice survives `neonskill` updates).
 - **Opt in** when building an **AI agent product**, a repeatable multi-step workflow, or a repo with a **fast local unit suite (`< 15s`)** where you want:
-  - `.agents/hooks.json` (`SessionStart` lesson injection, `PostToolUse` failure logging, fast `Stop` verification guard),
-  - `team/` reflective state (`lessons.md`, `failures.jsonl`, `scoreboard.md`, `changelog.md`),
+  - `team/` reflective state (`lessons.md`, `harness.json`, `failures.jsonl`, `scoreboard.md`, `changelog.md`),
+  - optional repo-local `.agents/hooks.json` (only if the team wants project-checked-in hooks without the global plugin),
   - `evals/golden/` A/B test cases + `evals/run_golden.py` + weekly tuning (`critic`, `scribe`, `grader`).
-- **Skip / do NOT enable** by default on ordinary CRUD/UI repos, and **NEVER enable a blocking `Stop` hook (`no_done_while_red.py`) on slow Docker, database, or full E2E test suites** — keep `Stop` hooks strictly bound to fast unit/smoke checks (`< 15s`) or omit the `Stop` entry in `.agents/hooks.json`.
+- **Skip / do NOT enable** `stopHook` by default on ordinary CRUD/UI repos, and **NEVER enable a blocking `Stop` hook (`no_done_while_red.py`) on slow Docker, database, or full E2E test suites** — keep `Stop` hooks strictly bound to fast unit/smoke checks (`< 15s`) with `"stopHook": false` otherwise.
 
 ## 1. Inspect & Ask Approval First
 
-1. Inspect `.agents/`, `.gitignore`, `package.json` / `pyproject.toml` / `Makefile`, and time `<TEST_CMD>` (measure actual runtime before recommending a `Stop` hook).
-2. Present a concise summary of which opt-in components fit this repo (`hooks/`, `team/`, `evals/`, optional local `.agents/agents/{critic,scribe,grader}.md`) and **ask for explicit user approval** before writing `.agents/hooks.json`, `team/`, or `evals/` (note: keep `critic.md`/`scribe.md`/`grader.md` scoped to projects that opt in; global `@verifier` stays clean on non-eval repos).
+1. Inspect `.agents/`, `.gitignore`, `package.json` / `pyproject.toml` / `Makefile`, and time `<TEST_CMD>` (measure actual runtime before recommending `"stopHook": true`).
+2. Present a concise summary of which opt-in components fit this repo (`team/`, `team/harness.json`, `evals/`, optional local `.agents/agents/{critic,scribe,grader}.md`, and optional repo-local `.agents/hooks.json`) and **ask for explicit user approval** before writing `team/`, `evals/`, or `.agents/hooks.json` (note: keep `critic.md`/`scribe.md`/`grader.md` scoped to projects that opt in; global `@verifier` stays clean on non-eval repos).
 
 ## 2. Install Approved Templates
 
 Copy only the approved templates from `templates/` into the project:
-- **Hooks** → `.agents/hooks.json` and `.agents/hooks/{inject_lessons.py,log_failures.py,no_done_while_red.py}` (Windows note: change `python3` in `hooks.json` to `python` or `py -3` if `python3` is unavailable).
+- **Team state** → `team/{lessons.md,harness.json,scoreboard.md,changelog.md}` (add `team/failures.jsonl` to `.gitignore` if noisy). Since the global `neon-eval` Antigravity plugin is already installed by `neonskill`, creating `team/` is enough to activate `SessionStart` + `PostToolUse` without copying `.agents/hooks.json` manually.
+- **Repo-local hooks (optional, for teams committing hooks without the global plugin)** → `.agents/hooks.json` and `.agents/hooks/{inject_lessons.py,log_failures.py,no_done_while_red.py}` (Windows note: change `python3` in `hooks.json` to `python` or `py -3` if `python3` is unavailable, or override/disable via `config.json` / `agy plugin disable neon-eval`).
 - **Subagents (optional)** → `.agents/agents/{critic.md,scribe.md,grader.md}`:
   - Keep `commandExecutionPolicy: sandbox` on `critic.md` and `grader.md`.
   - Keep tool names **verbatim** (`read_file`, `edit_file`, `write_file`, `run_command`) or omit `tools:` if the target harness uses different tool names; remember frontmatter `model:` only accepts `inherit|flash|pro`.
-- **Team state** → `team/{lessons.md,scoreboard.md,changelog.md}` (add `team/failures.jsonl` to `.gitignore` if noisy).
 - **Golden evals** → `evals/golden/01-sample.md` (from `templates/evals/golden-template.md`) and `evals/run_golden.py`.
 
-## 3. Customize `no_done_while_red.py` (Only If `Stop` Hook Approved)
+## 3. Configure `team/harness.json` (Only If `Stop` Hook Approved)
 
-1. Set `TEST_CMD` in `.agents/hooks/no_done_while_red.py` to the repo's **fast** `<TEST_CMD>` (e.g. `pytest -q tests/unit` or `npm run test:unit`).
-2. Keep all three safety guards intact:
+1. Set `team/harness.json` to the repo's **fast** `<TEST_CMD>` (`< 15s`) and `"stopHook": true`:
+   ```json
+   {
+     "fastTestCmd": "npm run test:unit",
+     "stopHook": true
+   }
+   ```
+   *(If using standalone repo-local `.agents/hooks.json` instead of the plugin, also set `"enabled": true` on `neon-eval-stop-guard`, or set `NEON_TEST_CMD` / `DEFAULT_TEST_CMD`.)*
+2. Keep all safety guards intact in `no_done_while_red.py`:
+   - **Opt-in guard**: emit `{}` immediately if `team/harness.json` is missing, `stopHook` is not `true`, or `fastTestCmd` is empty (unless `NEON_TEST_CMD` / `DEFAULT_TEST_CMD` is set).
    - **Clean-tree guard**: skip test execution when `git status --porcelain` shows no edits.
    - **Termination guard**: run only when `terminationReason == "NO_TOOL_CALL"` (never trap `USER_CANCELED`, `ERROR`, or `MAX_INVOCATIONS`).
-   - **3-attempt cap**: stop blocking after 3 consecutive failed `Stop` checks per `conversationId` so the agent can surface blockers instead of looping forever.
+   - **3-attempt cap + 45s timeout**: stop blocking after 3 consecutive failed `Stop` checks per `conversationId` so the agent can surface blockers instead of looping forever.
 
 ## 4. Configure Reflective Memory & Tool Trajectory Rules
 
