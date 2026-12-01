@@ -63,14 +63,25 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 1. Create or checkout the integration branch (e.g., `feat/<feature>` from default base).
 2. Merge each slice branch one by one in dependency order.
 3. Run the full `<TEST_CMD>` after **each** merge; resolve integration issues immediately before merging the next slice.
+4. Once the integration merge passes (or when starting review), output the **`Next Prompts`** block below populated with real `<SPEC_PATH>` and `<TEST_CMD>`.
 
 ## 5. Combined Diff Review & Fix Gate
 1. Run `neon-review` in a **fresh** reviewer/worker on the integration branch against `<SPEC_PATH>` (committed + uncommitted diff, never builder summaries; `neon-review` outputs in chat and writes findings to `REVIEW.md`).
    - **T3 Code cross-model default**: workers on `gemini-4-hydrogen`, reviewer on `antigravity` → `gemini-4-neon` (`high` by default; escalate to `xhigh` if `high` fails, on high-risk domains like auth/billing/migrations/concurrency, or final re-review). Use `claudeAgent` / `codex` only if requested by the user or configured in `AGENTS.md`.
    - **Orca**: start a fresh reviewer worker (`worker-start --worktree current --agent <id>`) leaving `--model` unset unless the user named one.
+   - **UI/E2E cost guard**: if UI changed and still needs a live walk-through before/alongside review, dispatch a **`Hydrogen · medium` / `flash`** UI runner first to collect `UI / E2E Trace` + promote deterministic tests before `Neon · HIGH` reviews.
 2. If `severity 1–2` findings exist in `REVIEW.md`:
    - Fix small ones directly or delegate `neon-fix` (reads `REVIEW.md`), always writing a failing test first without loosening existing tests.
    - Re-verify with a fresh review (overwriting `REVIEW.md`), capped at **3 rounds**. If the same issue recurs across 2+ rounds, re-check `<SPEC_PATH>` and consider recommending `/boost` for hard bugs. If severity 1–2 issues remain after round 3, log blockers in `HANDOFF.md`, stop, and report to the user.
+3. **Ready-to-paste `Next Prompts`** (populated with real `<SPEC_PATH>` and `<TEST_CMD>`):
+   - **UI walk-through first** *(if UI changed and needs live verification before/alongside review, on **`Hydrogen · medium` / `flash`**)*:
+     `Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), collect UI / E2E Trace, and run <TEST_CMD>.`
+   - **Combined diff review** *(fresh **`Gemini 4 Neon · HIGH`** thread)*:
+     `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`
+   - **If `severity 1–2 > 0` after review** *(**`Gemini 4 Hydrogen · MEDIUM/HIGH`**)*:
+     `Use neon-fix to resolve severity 1–2 findings from REVIEW.md against <SPEC_PATH> (verify with <TEST_CMD>).`
+   - **If `severity 1–2 = 0` after review**:
+     `Use neon-ship to clean temp files, finalize docs, and open the draft PR (verify with <TEST_CMD>).`
 
 ## 6. Final Delivery
-- Once `severity 1–2` count is `0`, run `neon-ship`.
+- Once `severity 1–2` count is `0`, run `neon-ship` (using the `neon-ship` prompt above).

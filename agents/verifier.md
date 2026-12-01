@@ -43,8 +43,7 @@ the worker who wrote the code (or to the coordinator).
      leaks, and DB/transaction issues.
 5. **Run independent verification**:
    - Run the project's `<TEST_CMD>` (plus typecheck/lint if configured) yourself.
-   - Run live browser UI checks only when requested by the user or explicitly
-     approved in `SPEC.md`.
+   - **UI/E2E Cost Rule**: run deterministic CLI tests (`npx e2e run --strict-cache` / Playwright / `<TEST_CMD>`) first (`0` MCP LLM turns). `e2e mcp` itself calls zero models, **but** every MCP `observe`/`tap`/`screenshot` round inside a high-tier review session re-bills the full review context at Neon `$3/$15` rates with high thinking tokens; run live browser/device checks only when requested by the user or explicitly approved in `SPEC.md`, and when interactive `e2e mcp` / browser verification is required during review, delegate click-through + `test_lines`/screenshot collection to a cheap subagent/worker (`flash` or `Gemini 4 Hydrogen · MEDIUM`) so it returns only the compact **`UI / E2E Trace`** + screenshot paths, keeping high-tier review focused on auditing diffs, test files, logic/security, and reviewing those returned artifacts (only drive `e2e mcp` directly if no cheaper subagent tier is available).
    - Always include the exact verification command(s) and **pasted actual
      output (at least the last 20 lines, never summarized; state explicitly if
      truncated)**.

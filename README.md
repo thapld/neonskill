@@ -4,7 +4,11 @@ Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 
 ---
 
-## Điểm mới nổi bật ở v2.6.2 & v2.6.1
+## Điểm mới nổi bật ở v2.6.3, v2.6.2 & v2.6.1
+
+`v2.6.3` tinh chỉnh trải nghiệm chuyển bước và chi phí review UI/E2E:
+- **Ready-to-paste `Next Prompts`** (`neon-slice`, `neon-teamwork`, `neon-fix`): tự sinh sẵn các prompt điền đầy đủ `<SPEC_PATH>` và `<TEST_CMD>` ở cuối lượt — gồm prompt chạy `e2e mcp` UI walk-through trên **`Hydrogen · medium`** (nếu UI đổi), slice kế tiếp / `/goal`, `neon-review` ở thread **`Neon · HIGH`** mới, `/boost` hoặc `neon-handoff` + `neon-plan` khi chạm ngưỡng, và `neon-fix` / `neon-ship`.
+- **UI/E2E Cost-Optimization Rule** (`neon-review`, `@verifier`): chạy test CLI xác định trước (`0` MCP LLM turns); khi review cần interactive `e2e mcp` / browser walk-through, ủy quyền click-through và thu thập `test_lines` / **`UI / E2E Trace`** + screenshot cho subagent/worker rẻ (`Hydrogen · medium` / `flash`) thay vì đốt full context `Neon · HIGH` ($3/$15 + high thinking).
 
 `v2.6.2` bổ sung 2 pattern kiểm thử UI thực chiến (từ `e2e-inc/e2e`) nhưng giữ `neonskill` trung lập, không khóa cứng vào một test runner nào:
 - **Promote Ad-hoc → Deterministic UI Regression Test** (`neon-slice`): sau khi xác minh luồng UI qua browser/device MCP/CLI (`e2e mcp`, Playwright, `chrome-devtools`, `orca-cli`), bắt buộc chuyển thành E2E test xác định đã commit (**0 LLM call trong CI**, không dùng click-through một lần hay `agent.assert` chưa cache làm release gate; dùng fixture/env cho credential).
