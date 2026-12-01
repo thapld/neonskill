@@ -28,7 +28,7 @@ function getBundledVersion() {
 const BUNDLED_VERSION = getBundledVersion();
 
 function printUsage() {
-  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 10 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code & Orca
+  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code & Orca
 
 Usage:
   npx github:thapld/neonskill                       Install globally for Antigravity/T3 Code (~/.gemini/config/{skills,agents,plugins})

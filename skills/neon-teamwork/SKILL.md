@@ -85,3 +85,4 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 
 ## 6. Final Delivery
 - Once `severity 1–2` count is `0`, run `neon-ship` (using the `neon-ship` prompt above).
+- Once PR/branch checks are ready to land, run `neon-merge` to merge into `<base>`, sync local checkout/tooling, and cleanly remove temporary worktrees/branches.

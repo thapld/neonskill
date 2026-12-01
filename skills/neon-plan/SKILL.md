@@ -57,5 +57,6 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
        - *2 consecutive identical failures / oscillation on one hard bug* → stop patching, re-check `<SPEC_PATH>` assumptions, and run `/boost Fix <bug summary> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
        - *After 3 review/fix rounds* (Severity 1–2 still > 0 or design assumption broken) → stop looping, run `neon-handoff` if needed, and revisit `<SPEC_PATH>` / `DECISIONS.md` with the user via `neon-plan`.
      - **Ship (when Severity 1–2 = 0)**: `Use neon-ship to filter temporary files, update docs, and open a Draft PR.`
+     - **Merge & Cleanup (after `neon-ship` / PR ready)**: `Use neon-merge to merge into <base>, sync local, and clean up the worktree.`
 6. **Stop for approval**:
    - Present `<SPEC_PATH>` and wait for explicit user OK before writing any implementation code.

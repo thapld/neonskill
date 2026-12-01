@@ -24,3 +24,5 @@ Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules (recommended 
 4. **Post-PR optional follow-ups** (non-blocking — output after the Draft PR is opened; never modify files or reopen scope without approval):
    - **`IMPROVE`**: name the single step that caused the most friction/retries in this run and classify it first — if **mechanical** (banned API, fixed pattern, import/file-location rule), propose **1 deterministic check** (lint rule, pre-commit hook, or CI check) instead of bloating `AGENTS.md`; reserve **`AGENTS.md`** tweaks strictly for judgment calls (apply only if the user says yes). Also consume any `LESSON:` lines or `team/failures.jsonl` entries (if `neon-eval` is active) or run `/learn` to persist durable fixes.
    - **`ITERATE`** *(for new features)*: briefly list up to **3 high-impact ideas for v2** from a first-time user's perspective, ready if the user chooses to iterate next.
+   - **`Next Prompts`** *(once PR/branch checks pass and you are ready to land)*:
+     `Use neon-merge to merge this PR/branch into <base>, sync local checkout & tooling, and clean up the temporary worktree.`

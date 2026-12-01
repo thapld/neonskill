@@ -1,10 +1,15 @@
 # neonskill
 
-Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
 
 ---
 
-## Điểm mới nổi bật ở v2.6.3, v2.6.2 & v2.6.1
+## Điểm mới nổi bật ở v2.7.0 & v2.6.x
+
+`v2.7.0` bổ sung skill thứ 11 **`neon-merge`** khép kín vòng đời hậu `neon-ship` một cách an toàn:
+- **Pre-flight & Dirty Target-Worktree Guard**: kiểm tra `git worktree list`, `REVIEW.md` (dừng nếu còn finding Severity 1–2), trạng thái PR (`gh pr view`) và kiểm tra `git -C <main_worktree> status` trước khi merge/pull — **STOP & hỏi** nếu checkout chính đang có sửa đổi chồng lấn, dùng `git merge-tree --write-tree` kiểm tra không xung đột trước khi chạm vào `<main_worktree>`.
+- **Merge linh hoạt (GitHub PR hoặc Local Git) + Sync Local**: hỗ trợ `gh pr merge` (không dùng `--delete-branch` khi worktree khác đang giữ nhánh) hoặc `git merge --ff-only`/`--no-edit`, đồng bộ lại checkout chính, tooling/skills cục bộ (ví dụ `node bin/cli.mjs --update --target all && --check` hoặc `--update --project .`), và lockfile/build khi có thay đổi.
+- **Dọn Worktree & Branch an toàn**: chỉ chạy từ `<main_worktree>`, xác nhận `merge-base --is-ancestor` trước khi xóa (không bao giờ force-delete `-D`/`--force` code chưa merge), hỗ trợ cả **Orca** (`worker-release` + `orca worktree rm --worktree "id:..." --delete-branch`, không bao giờ gắn `--delete-branch` trên worktree `<base>`/`main`) lẫn **Git / T3 Code** (`worktree remove`, `branch -d`, `worktree prune`).
 
 `v2.6.3` tinh chỉnh trải nghiệm chuyển bước và chi phí review UI/E2E:
 - **Ready-to-paste `Next Prompts`** (`neon-slice`, `neon-teamwork`, `neon-fix`): tự sinh sẵn các prompt điền đầy đủ `<SPEC_PATH>` và `<TEST_CMD>` ở cuối lượt — gồm prompt chạy `e2e mcp` UI walk-through trên **`Hydrogen · medium`** (nếu UI đổi), slice kế tiếp / `/goal`, `neon-review` ở thread **`Neon · HIGH`** mới, `/boost` hoặc `neon-handoff` + `neon-plan` khi chạm ngưỡng, và `neon-fix` / `neon-ship`.
@@ -53,6 +58,9 @@ Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
                           ▼ (0 sev 1-2)   ▼     │
                       neon-ship       neon-fix ─┘
                           │
+                          ▼ (PR / checks sẵn sàng)
+                      neon-merge (merge PR/local · sync local · dọn worktree)
+                          │
                           ▼ (tùy chọn cho AI agent / eval repos)
                       neon-eval (hooks · team/lessons.md · golden A/B loop)
 
@@ -71,7 +79,7 @@ Hoặc dùng URL `git+https`:
 ```bash
 npx git+https://github.com/thapld/neonskill.git --global
 ```
-*(Cài toàn bộ 10 skill vào `~/.gemini/config/skills/neon-*`, `@verifier` vào `~/.gemini/config/agents/verifier.md`, và plugin `neon-eval` vào `~/.gemini/config/plugins/neon-eval/`.)*
+*(Cài toàn bộ 11 skill vào `~/.gemini/config/skills/neon-*`, `@verifier` vào `~/.gemini/config/agents/verifier.md`, và plugin `neon-eval` vào `~/.gemini/config/plugins/neon-eval/`.)*
 
 ### 2. Cài cho Orca (dùng chung cho Claude, Codex, Antigravity, Gemini, Hermes...)
 ```bash
@@ -95,7 +103,7 @@ npx github:thapld/neonskill --project /duong/dan/toi/repo
 
 ### 4. Các tùy chọn `npx` khác
 ```bash
-npx github:thapld/neonskill --list                             # Liệt kê 10 skill, agent & plugin đi kèm
+npx github:thapld/neonskill --list                             # Liệt kê 11 skill, agent & plugin đi kèm
 npx github:thapld/neonskill --only=neon-init,neon-plan         # Chỉ cài/gỡ vài skill cụ thể (không đụng verifier.md/plugins)
 npx github:thapld/neonskill --no-agents                        # Bỏ qua agents/verifier.md khi cài/gỡ
 npx github:thapld/neonskill --no-plugins                       # Bỏ qua plugins (neon-eval) khi cài/gỡ
@@ -139,7 +147,7 @@ npx --yes github:thapld/neonskill#main --update
 
 ---
 
-## Danh sách 10 Skill + `@verifier`
+## Danh sách 11 Skill + `@verifier`
 
 | Skill | Vai trò | Model & Thinking khuyến nghị |
 | :--- | :--- | :--- |
@@ -151,6 +159,7 @@ npx --yes github:thapld/neonskill#main --update
 | `neon-review` | Mở file test đầu tiên, kiểm tra diff đã commit + chưa commit, dán ≥ 20 dòng cuối `<TEST_CMD>`, xuất `Untouched & Why` + `LESSON:` | Gemini 4 Neon · `HIGH` (nâng `XHIGH` nếu fail/rủi ro cao) |
 | `neon-fix` | Sửa lỗi severity 1–2 test-first, có 2-strike plan-check + leo thang `/boost` và hard cap 3 vòng | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
 | `neon-ship` | Lọc file tạm, chốt docs, mở Draft PR (`Merge-Danger Call` + `What I didn't touch & why`), tự link PR & gợi ý `IMPROVE` (`LESSON:` / `/learn`) | Gemini 4 Hydrogen · `LOW`/`MEDIUM` |
+| `neon-merge` | Kiểm tra pre-flight & bảo vệ worktree đích bẩn, merge PR hoặc nhánh local vào `<base>`, sync local checkout/tooling & dọn worktree/nhánh an toàn | Gemini 4 Hydrogen · `LOW`/`MEDIUM` (hoặc Neon · `LOW` nếu có conflict/check) |
 | `neon-handoff` | Lưu trạng thái & blockers vào `HANDOFF.md`, hoặc hướng dẫn Orca full handoff | Main thread / Coordinator |
 | `neon-eval` *(opt-in)* | Thiết lập `.agents/hooks.json`, reflective memory (`team/lessons.md`), tool trajectory log & golden A/B evals + weekly tuning | Gemini 4 Neon · `HIGH` |
 | `@verifier` (`agents/verifier.md`) | Subagent read-only cho `/swarm`: mở file test đầu tiên, đối chiếu `file:line`, chạy `<TEST_CMD>`, xuất `Untouched & Why` + `LESSON:` trước khi `PASS`/`REJECT` | Context mới (`workspace: "inherit"`, khác model worker) |
@@ -196,7 +205,21 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
 * `neon-fix` tự đọc các finding severity 1–2 từ **`REVIEW.md`** (khi không dán thẳng trong chat), sửa theo kiểu test-first (2-strike kiểm tra lại `<SPEC_PATH>` + gợi ý `/boost`, tối đa 3 vòng) và nhắc chạy lại `neon-review` ở thread mới để ghi đè `REVIEW.md`.
 * `neon-ship` loại bỏ file tạm (**`HANDOFF.md`**, **`REVIEW.md`**, **`.scratch/`**, và `SPEC.md` cũ ở root nếu không track), giữ lại `docs/specs/<slug>/SPEC.md` nếu repo chủ đích lưu spec, cập nhật `README.md` + 3-line `CHANGELOG.md`, mở Draft PR (kèm **Merge-Danger Call**, **`What I didn't touch & why`**, test output, tránh heredoc `<<` / `<<<` bằng `--body-file`), tự gắn PR vào thread T3 Code hoặc Orca worktree (`orca worktree set --pr` / `orca reference add`), sau đó gợi ý `IMPROVE` (ưu tiên deterministic check, thu hoạch `LESSON:` / `team/failures.jsonl` hoặc chạy `/learn`) và `ITERATE`.
 
-### Bước 5: Tùy chọn Opt-in `neon-eval` (Cho AI Agent Products & Golden A/B Evals)
+### Bước 5: Merge, Sync Local & Dọn Worktree (`neon-merge`)
+Sau khi `neon-ship` hoàn tất và PR/nhánh đã xanh toàn bộ check, dùng `neon-merge` để khép kín vòng đời (an toàn cho cả GitHub PR lẫn merge git cục bộ, bảo vệ checkout chính khỏi bị ghi đè):
+```text
+/neon-merge Merge PR/nhánh hiện tại vào main, đồng bộ checkout chính + tooling local và dọn sạch worktree tạm
+```
+Hoặc với merge git cục bộ không dùng PR:
+```text
+Dùng neon-merge để merge nhánh này vào main (fast-forward nếu được), chạy test kiểm chứng, đồng bộ local và gỡ worktree/nhánh đã merge
+```
+1. **Pre-flight & Dirty Target Guard**: kiểm tra `git worktree list`, `REVIEW.md` (dừng ngay nếu còn finding Severity 1–2), `gh pr view` (nếu có PR) và `git -C <main_worktree> status --untracked-files=all`. Nếu `<main_worktree>` đang có sửa đổi chưa commit **chồng lấn** file trong nhánh sắp merge, skill sẽ **dừng lại hỏi** (không bao giờ `git reset --hard`); nếu không chồng lấn, dùng `git merge-tree --write-tree` kiểm chứng merge sạch xung đột trước.
+2. **Merge (GitHub PR hoặc Local Git)**: dọn file tạm (`REVIEW.md`, `HANDOFF.md`, `.scratch/`), chạy `gh pr merge` (bỏ `--delete-branch` khi worktree khác đang giữ nhánh) rồi `pull --ff-only` về `<main_worktree>`, hoặc merge cục bộ (`--ff-only` / `--no-edit` + chạy lại `<TEST_CMD>` nếu non-FF) và chỉ push `<base>` khi được duyệt.
+3. **Sync Local Checkout & Tooling**: xác nhận `<main_worktree>` đang ở commit mới nhất, đồng bộ công cụ/skill cục bộ nếu repo có lệnh sync trong `AGENTS.md` (như `node bin/cli.mjs --update --target all && node bin/cli.mjs --check`, hoặc `--update --project .` khi có `.agents/skills/.neonskill.json`), và cài/build lại nếu lockfile/manifest thay đổi.
+4. **Dọn Worktree & Nhánh an toàn**: chạy từ `<main_worktree>`, kiểm tra `merge-base --is-ancestor <branch> <base>` trước khi xóa (không bao giờ force-delete `-D`/`--force` commit chưa merge), dùng `orca orchestration worker-release` + `orca worktree rm --worktree "id:..." --delete-branch` trên Orca (chỉ gắn `--delete-branch` cho worktree nhánh feature, tuyệt đối không gắn trên `<base>`/`main`) hoặc `git worktree remove` + `git branch -d` + `git worktree prune` trên Git/T3 Code, rồi in bằng chứng (`SHA`, sync output, `git worktree list`).
+
+### Bước 6: Tùy chọn Opt-in `neon-eval` (Cho AI Agent Products & Golden A/B Evals)
 
 > **Lưu ý quan trọng:** `neon-eval` là **tùy chọn hoàn toàn (opt-in)**. Không cài `hooks.json`, `team/`, hay `evals/` vào repo app thông thường nếu không có nhu cầu. Tài liệu đầy đủ nằm tại [skills/neon-eval/references/harness-and-evals-guide.md](skills/neon-eval/references/harness-and-evals-guide.md).
 
@@ -221,7 +244,7 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
      - Tuân thủ **4 quy tắc Anti-Reward-Hacking**: `evals/` & `team/scoreboard.md` luôn read-only (`Never-Touch`), tối đa 1 thay đổi mỗi vòng A/B, bắt buộc có revert entry trong `team/changelog.md`, và chỉ giữ thay đổi sau khi human duyệt với điều kiện điểm tăng + `cost/task <= +10%`.
      - Khi chạy định kỳ bằng `/automation` Thứ Hai sáng (`CRON_TZ=... 0 9 * * 1`, `model: "pro"`), luôn chạy **Test Run 1 lần** ngay sau khi tạo để Antigravity lưu `agent_permissions`.
 
-### Bước 6: Bảo toàn trạng thái (`neon-handoff`) & Thực hành tốt cho Gemini 4 Neon / `/swarm`
+### Bước 7: Bảo toàn trạng thái (`neon-handoff`) & Thực hành tốt cho Gemini 4 Neon / `/swarm`
 * Khi gần chạm **512K context** trên Antigravity app hoặc giới hạn 5 giờ/tuần: ưu tiên `/compact`; nếu cần reset sạch thì chạy `neon-handoff` ở thread chính để ghi `HANDOFF.md` (lưu cả `<SPEC_PATH>` đang chạy và `REVIEW.md` nếu có), sau đó `/clear` và nạp lại từ `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`.
 * **Thinking-level cost discipline & App quirks:** Chi phí theo thinking level tăng theo đường cong `low` 1x · `medium` 2.5x · `high` 5x · `xhigh` 8.6x (~72% đắt hơn `high`). Trên Antigravity app, Neon mặc định có thể ở `medium` — hãy chủ động chọn **`HIGH`** cho planner/coordinator/reviewer, chỉ bật **`XHIGH`** khi thật sự kẹt; dùng **Scout (`Hydrogen · low`)** cho Phase 0; kiểm tra `/usage` trước wave lớn; nhớ worker bị dừng vì quota không tự resume khi quota hồi (cần ping hoặc đổi model).
 * **`/swarm` model pinning, caching & output cost:** Frontmatter `.agents/agents/*.md` chỉ nhận tier `inherit | flash | pro` — pin model cụ thể qua coordinator prompt hoặc tab Members; giữ báo cáo worker ngắn gọn có cấu trúc; gom kết quả tool nhỏ (tránh `< ~2,050`-token tail re-billing) và tránh cắt lịch sử sớm để giữ ~95% implicit caching.
@@ -261,6 +284,7 @@ neonskill/
     ├── neon-review/SKILL.md
     ├── neon-fix/SKILL.md
     ├── neon-ship/SKILL.md
+    ├── neon-merge/SKILL.md
     ├── neon-handoff/SKILL.md
     └── neon-eval/
         ├── SKILL.md
