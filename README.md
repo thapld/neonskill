@@ -4,7 +4,12 @@ Bộ **10 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 
 ---
 
-## Điểm mới nổi bật ở v2.6.1 & v2.6.0
+## Điểm mới nổi bật ở v2.6.2 & v2.6.1
+
+`v2.6.2` bổ sung 2 pattern kiểm thử UI thực chiến (từ `e2e-inc/e2e`) nhưng giữ `neonskill` trung lập, không khóa cứng vào một test runner nào:
+- **Promote Ad-hoc → Deterministic UI Regression Test** (`neon-slice`): sau khi xác minh luồng UI qua browser/device MCP/CLI (`e2e mcp`, Playwright, `chrome-devtools`, `orca-cli`), bắt buộc chuyển thành E2E test xác định đã commit (**0 LLM call trong CI**, không dùng click-through một lần hay `agent.assert` chưa cache làm release gate; dùng fixture/env cho credential).
+- **`UI / E2E Trace` Summary** (`neon-review`, `@verifier`): mỗi khi chạy hoặc fail UI/E2E check, xuất tóm tắt chuẩn (tham chiếu `trace.md` nếu có): failing step/line, console errors (tách lỗi thật khỏi nhiễu `/favicon.ico`), failed network requests (`4xx`/`5xx`), và đường dẫn screenshot lỗi.
+- **Tích hợp tùy chọn `e2e mcp` cho Web/Android/iOS** (`neon-init`, `neon-eval`): gợi ý `e2e mcp` (`E2E_TELEMETRY_DISABLED=1`, lưu ý giới hạn `<canvas>`/WebGL) cùng `verify-<app>` per-project skills & `--strict-cache` replay trong harness kiểm thử UI opt-in.
 
 `v2.6.1` đóng gói sẵn **`neon-eval` Antigravity Plugin** (`plugins/neon-eval/`) để `bin/cli.mjs` và `install.sh` tự động cài/cập nhật vào `~/.gemini/config/plugins/neon-eval` (và `<project>/.agents/plugins/neon-eval` với `--project`, trừ khi truyền `--no-plugins`):
 - **Ngủ đông 100% (`{}`) trên mọi repo thường**: nếu repo không có thư mục `team/`, cả 3 hook (`SessionStart`, `PostToolUse`, `Stop`) trả `{}` ngay lập tức và **không tạo bất kỳ file nào**.
@@ -183,7 +188,7 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
 | Dự án dài nhiều milestone | `/teamwork <goal>` | `neon-teamwork` (`run-create` + `task-create` DAG) |
 
 ### Bước 4: Review, Sửa lỗi & Ship (`neon-review` → `neon-fix` → `neon-ship`)
-* `neon-review` tự dò `<SPEC_PATH>`, mở **file test đầu tiên** (bắt lỗi nới lỏng/skip test), audit cả thay đổi đã commit lẫn chưa commit, chạy `<TEST_CMD>` (ưu tiên unit test logic thuần trước browser và tách nhiễu 404 `/favicon.ico` khỏi lỗi thật) và (nếu được bật trong `<SPEC_PATH>`) kiểm tra browser (`preview_*` / `/browser` hoặc `orca-cli` `snapshot`/`screenshot`); xuất kết quả ra chat + **`REVIEW.md`** (untracked, kèm `<SPEC_PATH>`, bảng coverage, **`Untouched & Why`**, output lệnh, các finding đánh số và dòng **`LESSON:`** khi `REJECT`).
+* `neon-review` tự dò `<SPEC_PATH>`, mở **file test đầu tiên** (bắt lỗi nới lỏng/skip test), audit cả thay đổi đã commit lẫn chưa commit, chạy `<TEST_CMD>` (ưu tiên unit test logic thuần trước browser và tách nhiễu 404 `/favicon.ico` khỏi lỗi thật) và (nếu được bật trong `<SPEC_PATH>`) kiểm tra browser (`preview_*` / `/browser`, `e2e mcp`, Playwright, `chrome-devtools`, hoặc `orca-cli` `snapshot`/`screenshot`); xuất kết quả ra chat + **`REVIEW.md`** (untracked, kèm `<SPEC_PATH>`, bảng coverage, **`UI / E2E Trace`** khi chạy/fail UI E2E, **`Untouched & Why`**, output lệnh, các finding đánh số và dòng **`LESSON:`** khi `REJECT`).
 * `neon-fix` tự đọc các finding severity 1–2 từ **`REVIEW.md`** (khi không dán thẳng trong chat), sửa theo kiểu test-first (2-strike kiểm tra lại `<SPEC_PATH>` + gợi ý `/boost`, tối đa 3 vòng) và nhắc chạy lại `neon-review` ở thread mới để ghi đè `REVIEW.md`.
 * `neon-ship` loại bỏ file tạm (**`HANDOFF.md`**, **`REVIEW.md`**, **`.scratch/`**, và `SPEC.md` cũ ở root nếu không track), giữ lại `docs/specs/<slug>/SPEC.md` nếu repo chủ đích lưu spec, cập nhật `README.md` + 3-line `CHANGELOG.md`, mở Draft PR (kèm **Merge-Danger Call**, **`What I didn't touch & why`**, test output, tránh heredoc `<<` / `<<<` bằng `--body-file`), tự gắn PR vào thread T3 Code hoặc Orca worktree (`orca worktree set --pr` / `orca reference add`), sau đó gợi ý `IMPROVE` (ưu tiên deterministic check, thu hoạch `LESSON:` / `team/failures.jsonl` hoặc chạy `/learn`) và `ITERATE`.
 

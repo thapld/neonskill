@@ -155,6 +155,11 @@ Khi dùng `/automation` để chạy review tuần (ví dụ `CRON_TZ=Asia/Ho_Ch
 2. Dùng prompt tự khép kín (vì mỗi lần cron chạy là một conversation mới hoàn toàn), yêu cầu đọc `team/failures.jsonl` + `evals/golden/*.md`, chạy `python3 evals/run_golden.py`, và **chỉ mở đề xuất** trong `team/changelog.md` (không tự merge vào `main` hay sửa `evals/`).
 3. **Cảnh báo quyền chạy test (Turn 5 của `/automation`)**: Sau khi tạo `sidecar.json`, **luôn chạy thử 1 lần tương tác (Test Run)** ngay trong phiên để Antigravity ghi nhận `agent_permissions` cho lệnh test/python — nếu bỏ qua bước test-run này, lần chạy ngầm thứ Hai có thể bị chặn/treo chờ duyệt quyền!
 
+### 5.4 Harness Kiểm thử UI Web/Mobile (`verify-<app>` & `--strict-cache`)
+Với các repo web hoặc mobile (Android/iOS) muốn opt-in harness kiểm thử UI mà không khóa `neonskill` vào một test runner cố định:
+- **Per-project `verify-<app>` skill** (`.agents/skills/verify-<app>/SKILL.md`): đóng gói lệnh chạy dev server/emulator, seed data, fixture đăng nhập (đọc từ env/test fixtures, không hardcode secret) và checklist luồng cốt lõi riêng của app.
+- **Deterministic UI E2E + `--strict-cache` replay**: dùng công cụ tương tác (`e2e mcp` với `E2E_TELEMETRY_DISABLED=1`, Playwright, `chrome-devtools`, hoặc `orca-cli`) để kiểm chứng luồng, sau đó **promote thành test xác định đã commit** (assertion Playwright hoặc `e2e` replay với `--strict-cache`, **0 LLM call trong CI**; lưu ý UI `<canvas>`/WebGL không dùng được DOM/accessibility tree). Khi fail, xuất tóm tắt **`UI / E2E Trace`** (`trace.md`) và luôn giữ `"stopHook": false` cho các suite E2E chậm.
+
 ---
 
 ## 6. Bộ Prompt Copy-Paste (`P1`–`P8`) & Lộ trình 7 Ngày

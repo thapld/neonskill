@@ -68,3 +68,9 @@ Run `grader` / `critic` / `scribe` (via `/run-workflow` or weekly `/automation` 
 2. **Max 1 change per proposal**: isolate one prompt, rule, or harness tweak per A/B trial (`A = baseline`, `B = 1 change`).
 3. **Revert entry required**: every accepted or tested change logs a corresponding entry + revert note in `team/changelog.md`.
 4. **Human approval gate**: keep a proposed change **only** if golden score improves **and** cost/task increases by `<= +10%`, and only after explicit human approval before merge.
+
+## 6. Opt-In Web/Mobile UI Verification Harnesses (`verify-<app>`)
+
+For web or mobile (Android/iOS) apps opting into a structured UI verification harness without coupling `neonskill` to a single runner:
+- **Per-project `verify-<app>` skill**: store app-specific dev-server boot, seed commands, test-fixture login (env/fixtures only, never plaintext secrets), and critical-path checklists in `.agents/skills/verify-<app>/SKILL.md`.
+- **Deterministic UI E2E + `--strict-cache` replay**: use interactive tools (`e2e mcp`, Playwright, `chrome-devtools`, `orca-cli`) to discover/verify flows, then promote them into committed deterministic tests or `--strict-cache` replays (**zero LLM calls in CI**), emitting a structured `UI / E2E Trace` (`trace.md`) on failure while keeping `"stopHook": false` for slow E2E suites.
