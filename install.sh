@@ -20,7 +20,8 @@ usage() {
 Usage:
   ./install.sh --global                  Install into ~/.gemini/config/{skills,agents,plugins} (Antigravity / T3 Code)
   ./install.sh --orca                    Install into ~/.agents/{skills,agents} (Orca shared universal folder)
-  ./install.sh --target <t>              Target for global install: antigravity | orca | universal | all
+  ./install.sh --claude                  Install into ~/.claude/{skills,agents} (Claude Code)
+  ./install.sh --target <t>              Target for global install: antigravity | orca | universal | claude | all
   ./install.sh --project [repo-path]     Install into <repo-path>/.agents/{skills,agents,plugins} (default: .)
   ./install.sh --update                  Pull latest main (unless --no-pull) & update auto-detected or explicit target(s)
   ./install.sh --check                   Check installed targets & .neonskill.json versions vs local repo (read-only)
@@ -50,9 +51,10 @@ normalize_target() {
   case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
     antigravity|t3|t3-code) echo "antigravity" ;;
     orca|universal) echo "orca" ;;
+    claude|claude-code) echo "claude" ;;
     all) echo "all" ;;
     *)
-      echo "Unknown target: $1 (use antigravity, orca, universal, or all)" >&2
+      echo "Unknown target: $1 (use antigravity, orca, universal, claude, or all)" >&2
       exit 1
       ;;
   esac
@@ -290,8 +292,14 @@ while [[ $# -gt 0 ]]; do
       HAS_EXPLICIT_TARGET=1
       shift
       ;;
+    --claude)
+      MODE="global"
+      TARGET="claude"
+      HAS_EXPLICIT_TARGET=1
+      shift
+      ;;
     --target|-t)
-      [[ $# -ge 2 ]] || { echo "Error: --target requires a value" >&2; exit 1; }
+      [[ $# -ge 2 ]] || { echo "Error: --target requires one of: antigravity, orca, universal, claude, all" >&2; exit 1; }
       MODE="${MODE:-global}"
       TARGET="$(normalize_target "$2")"
       HAS_EXPLICIT_TARGET=1
@@ -397,9 +405,13 @@ resolve_explicit_targets() {
       orca)
         add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
         ;;
+      claude)
+        add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
+        ;;
       all)
         add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
         add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
+        add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
         ;;
     esac
   elif [[ "$MODE" == "project" ]]; then
@@ -418,6 +430,7 @@ if [[ "$ACTION" == "check" ]]; then
   else
     add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
     add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
+    add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
     add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "$(pwd)/.agents/plugins" "project"
   fi
 
@@ -478,7 +491,7 @@ if [[ "$ACTION" == "check" ]]; then
 
   echo ""
   if [[ "$any_installed" -eq 0 ]]; then
-    echo "No neonskill installations found. Install with --global, --orca, --target all, or --project."
+    echo "No neonskill installations found. Install with --global, --orca, --claude, --target all, or --project."
   elif [[ "$needs_update" -eq 1 ]]; then
     echo "Update available. Run: ./install.sh --update"
   else
@@ -494,12 +507,15 @@ if [[ "$ACTION" == "update" && "$HAS_EXPLICIT_TARGET" -eq 0 ]]; then
   if has_neon_skills "$HOME/.agents/skills"; then
     add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
   fi
+  if has_neon_skills "$HOME/.claude/skills"; then
+    add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
+  fi
   if has_neon_skills "$(pwd)/.agents/skills" || has_neon_plugins "$(pwd)/.agents/plugins"; then
     add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "$(pwd)/.agents/plugins" "project"
   fi
   if [[ "${#SKILL_DESTS[@]}" -eq 0 ]]; then
-    echo "No existing neonskill installations found in ~/.gemini/config/skills, ~/.agents/skills, or $(pwd)/.agents/skills."
-    echo "Install first with --global, --orca, --target all, or --project."
+    echo "No existing neonskill installations found in ~/.gemini/config/skills, ~/.agents/skills, ~/.claude/skills, or $(pwd)/.agents/skills."
+    echo "Install first with --global, --orca, --claude, --target all, or --project."
     exit 0
   fi
 else
@@ -695,5 +711,5 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 elif [[ "$ACTION" == "uninstall" ]]; then
   echo "Uninstall complete."
 else
-  echo "Done (v${REPO_VERSION}). Open a new thread/session in Antigravity, T3 Code, or Orca to load the updated skills, @verifier agent & neon-eval plugin."
+  echo "Done (v${REPO_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, or Claude Code to load the updated skills, @verifier agent & neon-eval plugin."
 fi

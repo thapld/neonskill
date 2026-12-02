@@ -1,10 +1,14 @@
 # neonskill
 
-Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code** và **Orca** (`orca-cli` + `orchestration`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`) và **Claude Code** (`~/.claude`), tích hợp đầy đủ với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
 
 ---
 
-## Điểm mới nổi bật ở v2.7.0 & v2.6.x
+## Điểm mới nổi bật ở v2.7.1 & v2.6.x
+
+`v2.7.1` bổ sung hỗ trợ hạng nhất cho **Claude Code (`~/.claude`)**:
+- Thêm target **`claude`** (cờ `--claude` hoặc `--target claude` / `--target claude-code`) cài 11 skill `neon-*` vào `~/.claude/skills/` và `@verifier` vào `~/.claude/agents/verifier.md` (giữ `plugins/neon-eval` riêng cho Antigravity/Project `.agents/plugins`, không chạm tới `~/.claude/plugins/` hay các thư mục sẵn có như `~/.claude/skills/synced/`).
+- `--target all` đồng bộ cùng lúc cả **3 đích toàn cục**: Antigravity (`~/.gemini/config`), Orca (`~/.agents`) và Claude Code (`~/.claude`); `--check` và `--update` tự nhận diện luôn `~/.claude`.
 
 `v2.7.0` bổ sung skill thứ 11 **`neon-merge`** khép kín vòng đời hậu `neon-ship` một cách an toàn:
 - **Pre-flight & Dirty Target-Worktree Guard**: kiểm tra `git worktree list`, `REVIEW.md` (dừng nếu còn finding Severity 1–2), trạng thái PR (`gh pr view`) và kiểm tra `git -C <main_worktree> status` trước khi merge/pull — **STOP & hỏi** nếu checkout chính đang có sửa đổi chồng lấn, dùng `git merge-tree --write-tree` kiểm tra không xung đột trước khi chạm vào `<main_worktree>`.
@@ -81,15 +85,18 @@ npx git+https://github.com/thapld/neonskill.git --global
 ```
 *(Cài toàn bộ 11 skill vào `~/.gemini/config/skills/neon-*`, `@verifier` vào `~/.gemini/config/agents/verifier.md`, và plugin `neon-eval` vào `~/.gemini/config/plugins/neon-eval/`.)*
 
-### 2. Cài cho Orca (dùng chung cho Claude, Codex, Antigravity, Gemini, Hermes...)
+### 2. Cài cho Orca (`~/.agents`), Claude Code (`~/.claude`), hoặc cả 3 đích toàn cục
 ```bash
-npx github:thapld/neonskill --orca
+npx github:thapld/neonskill --orca       # Orca / Universal (~/.agents/{skills,agents})
+npx github:thapld/neonskill --claude     # Claude Code (~/.claude/{skills,agents}) — hoặc --target claude
 ```
-Hoặc cài cho **cả Antigravity/T3 Code lẫn Orca universal** cùng lúc:
+Hoặc cài/đồng bộ cả **3 đích toàn cục** (Antigravity `~/.gemini/config`, Orca `~/.agents`, và Claude Code `~/.claude`) cùng lúc:
 ```bash
 npx github:thapld/neonskill --target all
 ```
-*(Cài vào `~/.agents/skills/neon-*` + `~/.agents/agents/verifier.md` với `--orca` — giữ `~/.agents` gọn, không đổ plugin Antigravity vào `~/.agents` — hoặc cài cả hai vị trí `~/.gemini/config/...` và `~/.agents/...` với `--target all`.)*
+*(Cài an toàn, không chạm vào các skill/thư mục sẵn có của người dùng như `~/.claude/skills/synced/` hay `~/.claude/plugins/`: `--orca` ghi vào `~/.agents/{skills,agents}`, `--claude` ghi vào `~/.claude/{skills,agents}`, còn `--target all` đồng bộ cả `~/.gemini/config/...`, `~/.agents/...` và `~/.claude/...`.)*
+
+> **Mẹo dùng với Claude Code (`CLAUDE.md`):** Claude Code đọc `CLAUDE.md` theo mặc định thay vì `AGENTS.md`. Với project đã chuẩn hóa `AGENTS.md` (qua `neon-init`), bạn có thể giữ một file `CLAUDE.md` chỉ 1 dòng chứa `@AGENTS.md` để Claude Code tự nạp chung rule mà không bị trùng lặp.
 
 ### 3. Cài riêng vào một project hiện tại (Antigravity, T3 Code & Orca đều tự nhận)
 ```bash
@@ -116,7 +123,7 @@ npx github:thapld/neonskill --uninstall --project              # Gỡ các skill
 ```bash
 git clone https://github.com/thapld/neonskill.git
 cd neonskill
-./install.sh --global                  # hoặc --orca | --target all | --project /path/to/repo
+./install.sh --global                  # hoặc --orca | --claude | --target all | --project /path/to/repo
 ./install.sh --symlink --global        # symlink cả neon-*, verifier.md và plugins/neon-eval để phát triển local
 ./install.sh --uninstall --target all  # hỗ trợ --no-agents, --no-plugins và --dry-run
 ```
@@ -130,10 +137,10 @@ Mỗi lần cài hoặc cập nhật, `neonskill` tự ghi file metadata ẩn `.
 # Kiểm tra phiên bản đã cài so với bản đóng gói & upstream main (chỉ đọc, tự fallback nếu offline)
 npx --yes github:thapld/neonskill#main --check
 
-# Tự động dò và cập nhật mọi nơi đã cài (~/.gemini/config, ~/.agents, ./.agents)
+# Tự động dò và cập nhật mọi nơi đã cài (~/.gemini/config, ~/.agents, ~/.claude, ./.agents)
 npx --yes github:thapld/neonskill#main --update
 ```
-> **Lưu ý cache `npx`:** `npx` có thể giữ bản cũ trong cache cục bộ; hãy thêm `#main` và `--yes` (hoặc `npx --ignore-existing github:thapld/neonskill#main --update`) để luôn kéo bản mới nhất từ `main`. Bạn cũng có thể giới hạn đích cập nhật bằng `--target all`, `--orca`, hoặc `--project [dir]` (hỗ trợ cả positional `update` / `check`).
+> **Lưu ý cache `npx`:** `npx` có thể giữ bản cũ trong cache cục bộ; hãy thêm `#main` và `--yes` (hoặc `npx --ignore-existing github:thapld/neonskill#main --update`) để luôn kéo bản mới nhất từ `main`. Bạn cũng có thể giới hạn đích cập nhật bằng `--target all`, `--orca`, `--claude` (`--target claude`), hoặc `--project [dir]` (hỗ trợ cả positional `update` / `check`).
 
 ### Bằng `./install.sh` (từ repo clone local)
 ```bash

@@ -28,12 +28,13 @@ function getBundledVersion() {
 const BUNDLED_VERSION = getBundledVersion();
 
 function printUsage() {
-  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code & Orca
+  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code, Orca & Claude Code
 
 Usage:
   npx github:thapld/neonskill                       Install globally for Antigravity/T3 Code (~/.gemini/config/{skills,agents,plugins})
   npx github:thapld/neonskill --orca                Install globally for Orca shared agents (~/.agents/{skills,agents})
-  npx github:thapld/neonskill --target <t>          Target: antigravity | orca | universal | all
+  npx github:thapld/neonskill --claude              Install globally for Claude Code (~/.claude/{skills,agents})
+  npx github:thapld/neonskill --target <t>          Target: antigravity | orca | universal | claude | all
   npx github:thapld/neonskill --project [dir]       Install into <dir>/.agents/{skills,agents,plugins} (works in Antigravity, T3 Code & Orca)
   npx --yes github:thapld/neonskill#main --update   Auto-detect installed targets & update (use #main / --yes to bypass npx cache)
   npx --yes github:thapld/neonskill#main --check    Check installed versions vs bundled & upstream main (read-only)
@@ -175,9 +176,10 @@ function normalizeTarget(raw) {
     return "antigravity";
   }
   if (val === "orca" || val === "universal") return "orca";
+  if (val === "claude" || val === "claude-code") return "claude";
   if (val === "all") return "all";
   console.error(
-    `Error: Unknown target '${raw}'. Use one of: antigravity, orca, universal, all.`
+    `Error: Unknown target '${raw}'. Use one of: antigravity, orca, universal, claude, all.`
   );
   process.exit(1);
 }
@@ -239,6 +241,13 @@ function buildStandardTargets(projectDir) {
     agentsDir: path.join(os.homedir(), ".agents", "agents"),
     pluginsDir: null,
   };
+  const claudeTarget = {
+    label: "Claude Code (~/.claude)",
+    mode: "global",
+    skillsDir: path.join(os.homedir(), ".claude", "skills"),
+    agentsDir: path.join(os.homedir(), ".claude", "agents"),
+    pluginsDir: null,
+  };
   const projectTarget = {
     label: `Project (${projectDir}/.agents)`,
     mode: "project",
@@ -246,7 +255,19 @@ function buildStandardTargets(projectDir) {
     agentsDir: path.join(projectDir, ".agents", "agents"),
     pluginsDir: path.join(projectDir, ".agents", "plugins"),
   };
-  return { antigravityTarget, orcaTarget, projectTarget };
+  return { antigravityTarget, orcaTarget, claudeTarget, projectTarget };
+}
+
+function resolveGlobalTargets(
+  target,
+  { antigravityTarget, orcaTarget, claudeTarget }
+) {
+  if (target === "all") {
+    return [antigravityTarget, orcaTarget, claudeTarget];
+  }
+  if (target === "orca") return [orcaTarget];
+  if (target === "claude") return [claudeTarget];
+  return [antigravityTarget];
 }
 
 async function runCheck(
@@ -330,7 +351,7 @@ async function runCheck(
   console.log("");
   if (!anyInstalled) {
     console.log(
-      "No neonskill installations found. Install with --global, --orca, --target all, or --project."
+      "No neonskill installations found. Install with --global, --orca, --claude, --target all, or --project."
     );
   } else if (hasOutdatedOrLegacy) {
     console.log(
@@ -385,11 +406,15 @@ async function main() {
       mode = "global";
       target = "orca";
       hasExplicitTarget = true;
+    } else if (arg === "--claude") {
+      mode = "global";
+      target = "claude";
+      hasExplicitTarget = true;
     } else if (arg === "--target" || arg === "-t") {
       const val = args[i + 1];
       if (!val || val.startsWith("-")) {
         console.error(
-          "Error: --target requires one of: antigravity, orca, universal, all."
+          "Error: --target requires one of: antigravity, orca, universal, claude, all."
         );
         process.exit(1);
       }
@@ -467,19 +492,21 @@ async function main() {
     process.exit(1);
   }
 
-  const { antigravityTarget, orcaTarget, projectTarget } =
-    buildStandardTargets(projectDir);
+  const standardTargets = buildStandardTargets(projectDir);
+  const { antigravityTarget, orcaTarget, claudeTarget, projectTarget } =
+    standardTargets;
 
   if (action === "check") {
     const checkTargets = hasExplicitTarget
       ? mode === "project"
         ? [projectTarget]
-        : target === "all"
-          ? [antigravityTarget, orcaTarget]
-          : target === "orca"
-            ? [orcaTarget]
-            : [antigravityTarget]
-      : deduplicateTargets([antigravityTarget, orcaTarget, projectTarget]);
+        : resolveGlobalTargets(target, standardTargets)
+      : deduplicateTargets([
+          antigravityTarget,
+          orcaTarget,
+          claudeTarget,
+          projectTarget,
+        ]);
 
     await runCheck(
       checkTargets,
@@ -495,6 +522,7 @@ async function main() {
     const candidates = deduplicateTargets([
       antigravityTarget,
       orcaTarget,
+      claudeTarget,
       projectTarget,
     ]);
     destTargets = candidates.filter(
@@ -504,10 +532,10 @@ async function main() {
     );
     if (destTargets.length === 0) {
       console.log(
-        `No existing neonskill installations found in:\n  - ${antigravityTarget.skillsDir}\n  - ${orcaTarget.skillsDir}\n  - ${projectTarget.skillsDir}`
+        `No existing neonskill installations found in:\n  - ${antigravityTarget.skillsDir}\n  - ${orcaTarget.skillsDir}\n  - ${claudeTarget.skillsDir}\n  - ${projectTarget.skillsDir}`
       );
       console.log(
-        `\nInstall first with one of:\n  npx github:thapld/neonskill --global\n  npx github:thapld/neonskill --orca\n  npx github:thapld/neonskill --target all\n  npx github:thapld/neonskill --project`
+        `\nInstall first with one of:\n  npx github:thapld/neonskill --global\n  npx github:thapld/neonskill --orca\n  npx github:thapld/neonskill --claude\n  npx github:thapld/neonskill --target all\n  npx github:thapld/neonskill --project`
       );
       return;
     }
@@ -515,11 +543,7 @@ async function main() {
     destTargets =
       mode === "project"
         ? [projectTarget]
-        : target === "all"
-          ? [antigravityTarget, orcaTarget]
-          : target === "orca"
-            ? [orcaTarget]
-            : [antigravityTarget];
+        : resolveGlobalTargets(target, standardTargets);
   }
 
   const manageAgents = !skipAgents && !onlyList && availableAgents.length > 0;
@@ -712,7 +736,7 @@ async function main() {
       ? "Dry-run complete. No files were written or deleted."
       : action === "uninstall"
         ? "Uninstall complete."
-        : `Done (v${BUNDLED_VERSION}). Open a new thread/session in Antigravity, T3 Code, or Orca to load the updated skills, @verifier agent & neon-eval plugin.`
+        : `Done (v${BUNDLED_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, or Claude Code to load the updated skills, @verifier agent & neon-eval plugin.`
   );
 }
 
