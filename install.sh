@@ -32,6 +32,10 @@ Usage:
   ./install.sh --dry-run                 Preview actions without writing or deleting files
   ./install.sh --symlink                 Symlink instead of copy (for local development)
   ./install.sh --copy                    Force copy even when updating a symlinked target
+
+Docs:
+  docs/GUIDE.md                          Full Vietnamese User Guide & Playbook (or: node bin/cli.mjs --guide)
+  docs/CHEATSHEET.md                     1-page Quick Reference & Troubleshooting (or: node bin/cli.mjs --cheatsheet)
 EOF
 }
 

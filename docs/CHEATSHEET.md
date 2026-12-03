@@ -1,0 +1,117 @@
+# `neonskill` v2.9.0 — Cheatsheet 1 Trang & Troubleshooting
+
+> **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
+
+---
+
+## 1. Prompt Copy-Paste Theo Từng Pha
+
+> **Quy tắc chọn model nhanh:** Planning & Review = **`Gemini 4 Neon · HIGH`** · Scout & Ship/Merge = **`Hydrogen · LOW/MEDIUM`** · Slice & Fix = **`Hydrogen · MEDIUM/HIGH`** · `@verifier` = **Model khác worker (fresh)**.
+
+### 1) Dọn repo & Khởi tạo (`neon-cleanup` → `neon-init`)
+```text
+/neon-cleanup Audit repo clutter and propose a 3-bucket cleanup plan before standardizing
+```
+```text
+/neon-init Initialize (or audit and upgrade) AGENTS.md and DECISIONS.md for this repository
+```
+
+### 2) Nghiên cứu sâu & Discovery Map cho Epic mờ (`deep-research` + `neon-plan`)
+```text
+/neon-plan Start a Discovery Map (Fog of war) at docs/specs/YYYY-MM-DD-<slug>/MAP.md for <epic goal>. Keep "Plan, don't do" locked, gather external context if needed, and surface the sharpest Frontier items first.
+```
+```text
+Read AGENTS.md, DECISIONS.md, and <MAP_PATH>. Clear the single top Frontier item now, record any locked choice in DECISIONS.md + 1-line pointer in MAP.md, and re-run the Sharpness Test.
+```
+```text
+All Frontier/Blocked/Fog items in <MAP_PATH> are clear. Collapse <MAP_PATH> and DECISIONS.md into <SPEC_PATH> using neon-plan Steps 4-6 and stop for approval.
+```
+
+### 3) Lên kế hoạch 1 phiên (`neon-plan` + `/grill-me`)
+```text
+/neon-plan <feature or refactor goal> (run Scout first, Adaptive Grill before SPEC.md, and stop for approval)
+```
+*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`.)*
+
+### 4) Thực thi 1 Slice & `/goal` (`neon-slice`)
+```text
+Use neon-slice to execute Slice <N> from <SPEC_PATH> (verify with <TEST_CMD>, zero stubs, paste last 20+ lines of output).
+```
+```text
+/goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.
+```
+
+### 5) Chạy Song song & Nhiều Milestone (`neon-teamwork` / `/swarm` / `/teamwork`)
+```text
+Use neon-teamwork to execute <SPEC_PATH> across disjoint slices (coordinator keeps 3-part briefs + summaries only, verify with <TEST_CMD>).
+```
+```text
+/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on Carbon/different model); verify with <TEST_CMD>.
+```
+```text
+/teamwork <multi-milestone goal> — follow <SPEC_PATH> and AGENTS.md
+```
+
+### 6) Kiểm thử UI E2E tiết kiệm quota (`Hydrogen · MEDIUM`)
+```text
+Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), collect UI / E2E Trace, and run <TEST_CMD>.
+```
+
+### 7) Review độc lập ở thread mới (`Neon · HIGH`)
+```text
+Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
+```
+
+### 8) Sửa lỗi, Brief Rewrite & `/boost` (`neon-fix`)
+```text
+Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, never loosen tests, verify with <TEST_CMD>).
+```
+**Mẫu Brief Rewrite (trước Round 2 hoặc Round 3):**
+```text
+Fix only remaining REVIEW.md Severity 1-2 finding #<id> at <file:line>.
+Repro / error: <exact failing command & error snippet>.
+Ruled out (DO NOT repeat): <prior failed hypothesis/approach>.
+MUST NOT TOUCH: <off-limits files>. DONE WHEN: <TEST_CMD> passes with a regression test.
+```
+**Khi kẹt 2 lần liên tiếp / oscillation / race condition:**
+```text
+/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>
+```
+
+### 9) Nén context & Bàn giao (`neon-handoff`)
+```text
+/compact Preserve goal, <SPEC_PATH>/<MAP_PATH>, owned paths, shared interfaces, test results, and next unfinished action
+```
+```text
+Use neon-handoff to save current progress, file:line half-done items, blockers, and the next 3 commands into HANDOFF.md before /clear.
+```
+
+### 10) Đóng gói & Mở Draft PR (`neon-ship`)
+```text
+Use neon-ship to clean temporary files, update docs (README + 3-line CHANGELOG), verify <TEST_CMD>, and open a Draft PR.
+```
+
+### 11) Merge, Sync Local & Dọn Worktree (`neon-merge`)
+```text
+Use neon-merge to merge this PR/branch into <base>, sync local checkout & tooling, and clean up temporary worktrees and branches.
+```
+
+### 12) Opt-in AI Agent Harness (`neon-eval`)
+```text
+/neon-eval Inspect this repo, time <TEST_CMD>, and propose suitable opt-in hooks / team / evals setup (ask before writing files).
+```
+
+---
+
+## 2. Bảng Xử Lý Sự Cố Thường Gặp (Troubleshooting)
+
+| Triệu chứng / Sự cố | Nguyên nhân gốc | Cách xử lý ngay |
+| :--- | :--- | :--- |
+| **Vòng `fix` lặp đi lặp lại cùng một lỗi hoặc dao động giữa 2 cách sửa** | Gửi lại prompt cũ y hệt hoặc giả định thiết kế trong `<SPEC_PATH>` bị sai | 1) Áp dụng **Brief Rewrite** trước Round 2/3 (ghi rõ `Ruled out`).<br>2) Đụng **2-strike**: dừng vá, kiểm tra lại `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>...`.<br>3) Quá **3 vòng**: dừng, chạy `neon-handoff` và quay lại `neon-plan`. |
+| **Gần chạm 512K context hoặc hết quota 5 giờ / tuần** | Thread kéo dài, paste log thô vào coordinator, hoặc bật quá nhiều wave/MCP | Chạy `/compact`; nếu vẫn đầy, chạy `neon-handoff` ở thread chính → `/clear` → nạp lại `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`. Nhớ: worker paused vì quota **không tự chạy tiếp** khi quota hồi (cần ping/đổi model). |
+| **`neon-review` / `neon-ship` báo lỗi còn file rác hoặc file ngoài allowlist** | Tạo `*probe*`, `*debug*`, `*repro*` trong repo hoặc quên dọn `REVIEW.md` / `HANDOFF.md` / `.scratch/` | Chạy script dò tạm inline (`node -e` / `python3 -c`) hoặc trong `$TMPDIR`; chạy `git status --untracked-files=all` đối chiếu `Files Touched` và xóa file stray trước khi `git add <explicit paths>`. |
+| **`neon-merge` chặn merge hoặc lỗi xóa worktree / nhánh** | `<main_worktree>` đang có sửa đổi bẩn chồng lấn, hoặc truyền `--delete-branch` trên worktree `main`, hoặc chưa merge hết commit | Không bao giờ `git reset --hard` hay `git branch -D`. Kiểm tra `git -C <main_worktree> status`, dùng `git merge-tree --write-tree`, verify `merge-base --is-ancestor`, rồi dọn từ `<main_worktree>` (`orca worktree rm --worktree "id:..." --delete-branch` chỉ trên nhánh feature, **không** trên `main` và không tự xóa chính worker đang chạy). |
+| **Claude Code không đọc `AGENTS.md` hoặc sợ đụng `~/.claude/skills/synced`** | Claude Code mặc định đọc `CLAUDE.md` | Tạo file `CLAUDE.md` đúng 1 dòng `@AGENTS.md`. Cài bằng `neonskill --claude` / `--target all` hoàn toàn không đụng `~/.claude/skills/synced/` hay `~/.claude/plugins/`. |
+| **Neon trên Antigravity tốn kém bất thường hoặc suy luận nông hơn kỳ vọng** | Antigravity app có thể mặc định Neon ở `medium`, hoặc `e2e mcp` chạy trực tiếp trong phiên `Neon · HIGH` | Chủ động chọn **`Neon · HIGH`** cho plan/review (tránh `XHIGH` 8.6x khi không cần); giao click-through `e2e mcp` cho **`Hydrogen · MEDIUM`**; tắt MCP dư thừa; kiểm tra `/usage`. |
+| **Agent bị kẹt ở `Stop` hook khi test suite chạy chậm (`Docker`/`DB`/`E2E`)** | Repo có `team/harness.json` đặt `"stopHook": true` với lệnh test `> 15s` | Đổi `"stopHook": false` trong `team/harness.json` (chỉ dùng `stopHook: true` cho unit test `< 15s`), hoặc tắt toàn cục bằng `agy plugin disable neon-eval`. |
+| **`npx github:thapld/neonskill --update` vẫn chạy bản cũ** | `npx` giữ cache bản tải trước đó | Chạy `npx --yes github:thapld/neonskill#main --update` (hoặc `npx --ignore-existing github:thapld/neonskill#main --update`) rồi xác nhận bằng `--check`. |

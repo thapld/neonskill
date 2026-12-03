@@ -10,11 +10,26 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const SKILLS_SRC = path.join(ROOT_DIR, "skills");
 const AGENTS_SRC = path.join(ROOT_DIR, "agents");
 const PLUGINS_SRC = path.join(ROOT_DIR, "plugins");
+const DOCS_DIR = path.join(ROOT_DIR, "docs");
 const PACKAGE_JSON_PATH = path.join(ROOT_DIR, "package.json");
 const UPSTREAM_PACKAGE_URL =
   "https://raw.githubusercontent.com/thapld/neonskill/main/package.json";
 const META_FILENAME = ".neonskill.json";
-const SUBCOMMANDS = new Set(["install", "update", "check", "uninstall"]);
+const SUBCOMMANDS = new Set([
+  "install",
+  "update",
+  "check",
+  "uninstall",
+  "guide",
+  "cheatsheet",
+]);
+
+process.stdout.on("error", (err) => {
+  if (err?.code === "EPIPE") {
+    process.exit(0);
+  }
+  throw err;
+});
 
 function getBundledVersion() {
   try {
@@ -43,13 +58,28 @@ Usage:
   npx github:thapld/neonskill --no-plugins          Install, update, or uninstall without touching plugins (e.g. neon-eval)
   npx github:thapld/neonskill --uninstall           Remove installed neon-* skills, verifier.md & bundled plugins (unless --only/--no-*)
   npx github:thapld/neonskill --dry-run             Preview actions without writing or deleting files
+  npx github:thapld/neonskill --guide               Print the full User Guide & Playbook (docs/GUIDE.md)
+  npx github:thapld/neonskill --cheatsheet          Print the 1-page Quick Reference & Troubleshooting (docs/CHEATSHEET.md)
   npx github:thapld/neonskill --list                List bundled skills, agents, and plugins
   npx github:thapld/neonskill --version             Show bundled neonskill version
   npx github:thapld/neonskill --help                Show this help
 
 Positional aliases:
-  install | update | check | uninstall              Optional subcommand aliases for default, --update, --check, --uninstall
+  install | update | check | uninstall | guide | cheatsheet
 `);
+}
+
+function printDoc(filename, label) {
+  const docPath = path.join(DOCS_DIR, filename);
+  if (!fs.existsSync(docPath)) {
+    console.error(
+      `Error: Bundled ${label} not found at ${docPath}.\nReinstall or update neonskill (v2.9.0+) to include docs/.`
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const content = fs.readFileSync(docPath, "utf8");
+  process.stdout.write(content.endsWith("\n") ? content : `${content}\n`);
 }
 
 function getAvailableSkills() {
@@ -383,6 +413,12 @@ async function main() {
     } else if (arg === "-v" || arg === "--version") {
       console.log(BUNDLED_VERSION);
       process.exit(0);
+    } else if (arg === "--guide" || arg === "guide") {
+      printDoc("GUIDE.md", "User Guide");
+      return;
+    } else if (arg === "--cheatsheet" || arg === "cheatsheet") {
+      printDoc("CHEATSHEET.md", "Cheatsheet");
+      return;
     } else if (arg === "--list") {
       console.log("Skills:");
       for (const s of getAvailableSkills()) console.log(`  ${s}`);
