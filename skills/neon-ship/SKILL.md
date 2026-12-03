@@ -9,7 +9,7 @@ Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules (recommended 
 
 1. **Pre-flight & clean staging**:
    - Inspect `git status --untracked-files=all` and `git diff <base>...HEAD`.
-   - Exclude and remove temporary working files (`HANDOFF.md`, `REVIEW.md`, `.scratch/`, and legacy root `SPEC.md` unless `AGENTS.md` or the user explicitly keeps it in git) — while keeping tracked `docs/specs/<slug>/SPEC.md` when the repo intentionally versions specs — and remove or exclude any stray unapproved files outside `Files Touched` / canonical repo paths (such as one-off probes, QA scripts, or debug artifacts) before staging explicit paths. Never commit secrets or `.env*`.
+   - Exclude and remove temporary working files (`HANDOFF.md`, `REVIEW.md`, `.scratch/`, and legacy root `SPEC.md` unless `AGENTS.md` or the user explicitly keeps it in git) — while keeping tracked/intentional `docs/specs/<slug>/{SPEC,MAP}.md` when the repo versions specs/discovery maps (or excluding/removing temporary `MAP.md` if unneeded) — and remove or exclude any stray unapproved files outside `Files Touched` / canonical repo paths (such as one-off probes, QA scripts, or debug artifacts) before staging explicit paths. Never commit secrets or `.env*`.
    - Run `<TEST_CMD>` one final time on the clean diff and capture actual output (at least the last 20 lines).
 2. **Final docs on final diff**:
    - Update `README.md` if user-facing setup, usage, or API changed.

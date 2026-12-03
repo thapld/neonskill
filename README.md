@@ -4,7 +4,12 @@ Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 
 ---
 
-## Điểm mới nổi bật ở v2.7.1 & v2.6.x
+## Điểm mới nổi bật ở v2.8.0, v2.7.x & v2.6.x
+
+`v2.8.0` bổ sung chế độ tiền-spec tùy chọn **Discovery Map (`Fog of war`)** vào `neon-plan` ([skills/neon-plan/references/discovery-map.md](skills/neon-plan/references/discovery-map.md)) — giữ nguyên fast path 1 phiên cho 80–90% tác vụ, chỉ bật khi bài toán cần khám phá nhiều phiên trước khi chốt `SPEC.md`:
+- **Low-res Index Map (`MAP.md`) + `Fog of war`**: đặt tại `docs/specs/<YYYY-MM-DD-slug>/MAP.md` (hoặc `.scratch/specs/<YYYY-MM-DD-slug>/MAP.md`) với 7 mục chuẩn (`Destination` giới hạn 1 epic/milestone, `Notes` khóa cứng **"Plan, don't do"**, `Decisions so far` chỉ lưu 1 dòng + pointer tới `DECISIONS.md`/evidence, `Frontier` gắn nhãn `[grilling]`/`[research]`/`[prototype]`/`[task]`, `Blocked`, `Not yet specified (Fog of war)` cấm chẻ trước thành task suy đoán, và `Out of scope`).
+- **Multi-session "Clear the Fog" Loop + Orca Items tùy chọn**: dọn 1 mục `Frontier` mỗi phiên (cho phép `[research]` song song read-only/branch nháp không PR, `[prototype]` throwaway trước khi khóa quyết định, và `[task]` chỉ dành cho manual decision-unblocker), hỗ trợ tùy chọn `orca bot item` cho cổng hỏi HITL `[grilling]` (1–4 lựa chọn gọn), và gộp `MAP.md` + `DECISIONS.md` thành `SPEC.md` khi sương mù đã tan.
+- **Phối hợp sạch `deep-research` → `MAP.md` → `SPEC.md` & đồng bộ hygiene**: `neon-handoff`, `neon-cleanup` và `neon-ship` nhận diện sạch `MAP.md` trong `docs/specs/<slug>/` và `.scratch/specs/<slug>/`.
 
 `v2.7.1` bổ sung hỗ trợ hạng nhất cho **Claude Code (`~/.claude`)**:
 - Thêm target **`claude`** (cờ `--claude` hoặc `--target claude` / `--target claude-code`) cài 11 skill `neon-*` vào `~/.claude/skills/` và `@verifier` vào `~/.claude/agents/verifier.md` (giữ `plugins/neon-eval` riêng cho Antigravity/Project `.agents/plugins`, không chạm tới `~/.claude/plugins/` hay các thư mục sẵn có như `~/.claude/skills/synced/`).
@@ -160,7 +165,7 @@ npx --yes github:thapld/neonskill#main --update
 | :--- | :--- | :--- |
 | `neon-cleanup` | Audit read-only rác agent/tài liệu rải rác/test lạc chỗ, lập plan 3 nhóm chờ duyệt và chuẩn hóa vệ sinh trước `neon-init` | Gemini 4 Neon · `HIGH` |
 | `neon-init` | Khởi tạo `AGENTS.md` (tĩnh, auto-load), `DECISIONS.md`, API/security hygiene & gợi ý `.gitignore` | Gemini 4 Neon · `HIGH` |
-| `neon-plan` | Scout Phase 0, `10-line Codebase Map`, **Adaptive Grill** trước khi viết `SPEC.md`, Antigravity Quirks & chọn mode chạy | Gemini 4 Neon · `HIGH` |
+| `neon-plan` | Scout Phase 0, `10-line Codebase Map`, **Adaptive Grill**, tùy chọn **Discovery Map (`Fog of war`)** trước khi viết `SPEC.md` | Gemini 4 Neon · `HIGH` |
 | `neon-slice` | Thực thi 1 slice trong worktree: Zero-Stub, cấm nới test, hỗ trợ Orca status/browser, gợi ý `/goal` & `/boost` | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
 | `neon-teamwork` | Chọn đúng engine: `/teamwork`, native `swarm`, **Orca `orchestration`**, hoặc T3 Code `delegate_task` + tối ưu batching/caching | Coordinator: Neon `HIGH` · Workers: Hydrogen |
 | `neon-review` | Mở file test đầu tiên, kiểm tra diff đã commit + chưa commit, dán ≥ 20 dòng cuối `<TEST_CMD>`, xuất `Untouched & Why` + `LESSON:` | Gemini 4 Neon · `HIGH` (nâng `XHIGH` nếu fail/rủi ro cao) |
@@ -191,7 +196,7 @@ Tự dò stack và lệnh test/lint/typecheck, tạo `AGENTS.md` tĩnh (được
 /neon-plan Thêm tính năng giới hạn tốc độ API theo gói người dùng
 ```
 1. Dùng **Scout** (`Hydrogen · low` hoặc `flash`) tìm kiếm diện rộng chỉ trả về `path:line` + đoạn trích ngắn, rồi `Neon · HIGH` đọc `AGENTS.md`, `DECISIONS.md`, code trọng tâm → xuất **Codebase Map (≤10 dòng)** + **Top 3 file rủi ro nhất (`path:line`)**.
-2. **Adaptive Grill Gate**: hỏi ngược lại bạn (có `(Recommended)` đứng đầu) trước khi viết spec. Với bài toán lớn/nhiều ngã rẽ, bạn có thể chạy thẳng `/grill-me` trước hoặc cùng `/plan`.
+2. **Adaptive Grill Gate**: hỏi ngược lại bạn (có `(Recommended)` đứng đầu) trước khi viết spec. Với bài toán lớn/nhiều ngã rẽ, bạn có thể chạy thẳng `/grill-me` trước hoặc cùng `/plan`; nếu ẩn số trải qua nhiều phiên, thiếu tài liệu/dữ liệu hoặc cần `prototype` UX trước khi chốt, bật chế độ **Discovery Map (`MAP.md`, `Fog of war`)** theo [skills/neon-plan/references/discovery-map.md](skills/neon-plan/references/discovery-map.md) (hỗ trợ tùy chọn `deep-research` và `orca bot item`) rồi mới gộp sang `SPEC.md`.
 3. Lưu quyết định vào `DECISIONS.md`, chọn mode chạy (có **Antigravity App Quirks** & kiểm tra `/usage`), xuất spec tại **`docs/specs/<YYYY-MM-DD-slug>/SPEC.md`** (hoặc **`.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`** nếu repo không commit spec, tránh đè nhau ở root; mặc định vertical slice; dùng **Expand → Migrate → Contract** cho refactor rộng; kèm sẵn **Command Runbook**) và **dừng chờ bạn duyệt**.
 
 ### Bước 3: Phối hợp theo từng môi trường (Antigravity / T3 Code / Orca)
@@ -285,7 +290,10 @@ neonskill/
     │   ├── SKILL.md
     │   └── scripts/audit-clutter.sh
     ├── neon-init/SKILL.md
-    ├── neon-plan/SKILL.md
+    ├── neon-plan/
+    │   ├── SKILL.md
+    │   └── references/
+    │       └── discovery-map.md
     ├── neon-slice/SKILL.md
     ├── neon-teamwork/SKILL.md
     ├── neon-review/SKILL.md

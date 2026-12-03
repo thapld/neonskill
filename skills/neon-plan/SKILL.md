@@ -1,6 +1,6 @@
 ---
 name: neon-plan
-description: Explore the repo, run an Adaptive Grill interview to lock design decisions into DECISIONS.md, pick the right execution mode, and write SPEC.md before any implementation code. Use at the start of any new feature or complex task.
+description: Explore the repo, run an Adaptive Grill interview to lock design decisions into DECISIONS.md, pick the right execution mode, and write SPEC.md before any implementation code (with optional Discovery Map / Fog of war mode for multi-session discovery). Use at the start of any new feature or complex task.
 ---
 
 # Neon Plan (`Grill` → `SPEC.md`)
@@ -25,6 +25,7 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
    - Use `ask_question` with `(Recommended)` first (1–4 sharp questions per round; fall back to concise numbered questions in plain text if `ask_question` is unavailable).
    - **Quick Grill**: 1 round (3–5 sharp questions) for well-scoped features.
    - **Deep Grill**: multiple decision-tree rounds for large/ambiguous work (or recommend `/grill-me` when deep interactive alignment is needed).
+   - **Multi-session / high-fog check**: if the user asks for `Discovery Map` / `Fog of war`, or if exploration/grilling shows the route to `SPEC.md` cannot fit in one session (major interdependent unknowns, missing external docs/data, or UI/UX needing a `prototype` first), switch to **Optional Pre-Spec Mode: Discovery Map** below instead of forcing a premature `SPEC.md`.
 4. **Lock decisions & pick execution mode**:
    - After user answers arrive, append locked decisions to `DECISIONS.md` (create if missing; in `CHAT MODE`, output the entries in chat instead of writing files).
    - **Thinking-level cost curve**: `low` 1x · `medium` 2.5x · `high` 5x · `xhigh` 8.6x (~72% more than `high` for marginal gain on most tasks). Default planner/reviewer to **HIGH** and reserve **XHIGH** strictly for genuinely stuck or high-risk work.
@@ -60,3 +61,13 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
      - **Merge & Cleanup (after `neon-ship` / PR ready)**: `Use neon-merge to merge into <base>, sync local, and clean up the worktree.`
 6. **Stop for approval**:
    - Present `<SPEC_PATH>` and wait for explicit user OK before writing any implementation code.
+
+## Optional Pre-Spec Mode: Discovery Map (`Fog of war`)
+
+Use **only** when explicitly requested (`Discovery Map` / `Fog of war` / multi-session discovery) or when `Explore & map` / `Adaptive Grill` reveals major interdependent unknowns, missing external docs/data, or UI/UX needing a `prototype` before `SPEC.md` can be written. Do not slow down the 80–90% single-session fast path above.
+
+- **Clean composition (`deep-research` → `MAP.md` → `SPEC.md`)**:
+  - `deep-research` *(optional)* gathers external primary-source evidence; `MAP.md` keeps only a **1-line gist + pointer** (never copies full reports).
+  - **Discovery Map** (`docs/specs/<YYYY-MM-DD-slug>/MAP.md` or `.scratch/specs/<YYYY-MM-DD-slug>/MAP.md`) tracks sharp `Frontier` items (`[grilling]`, `[research]`, `[prototype]`, `[task]`), `Blocked`, and coarse `Not yet specified (Fog of war)` under a hard **"Plan, don't do"** lock (`[task]` = manual decision-unblockers only, never product code). Clear **1 focused Frontier item per session** (parallel read-only `[research]` or throwaway `[prototype]` spikes allowed; optional `orca bot item` for HITL gates) and log locked choices in `DECISIONS.md`.
+  - **Exit to `SPEC.md`**: when `Frontier`, `Blocked`, and `Not yet specified` are clear (or user confirms readiness), collapse `MAP.md` + `DECISIONS.md` into `SPEC.md` via Steps 4–6 above.
+- Read [references/discovery-map.md](./references/discovery-map.md) for the `MAP.md` template, Sharpness Test, multi-session loop, optional Orca Items commands, and guardrails.
