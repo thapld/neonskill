@@ -6,13 +6,13 @@
 
 ## 1. Prompt Copy-Paste Theo Từng Pha
 
-> **Quy tắc chọn model an toàn (`available ∩ allowed`):** Planning & Review = **`Gemini 4 Neon · HIGH`** *(fallback allowlisted: **`Claude Opus`** → `Carbon · HIGH` → `Hydrogen · HIGH`)* · Scout & Ship/Merge = **`Hydrogen · LOW/MEDIUM`** · Slice & Fix = **`Hydrogen · MEDIUM/HIGH`** *(hoặc Sonnet/Opus)* · `@verifier` = **Model khác worker (`available ∩ allowed`)**. **Cấm `flash_lite`** cho code/test/review; nếu `available ∩ allowed = ∅` thì dừng hỏi.
+> **Quy tắc chọn model an toàn (`available ∩ allowed`):** Planning & Review = **`Gemini 4 Neon · HIGH`** *(fallback allowlisted: **`Claude Opus` / `Codex`** → `Carbon · HIGH` → `Hydrogen · HIGH`)* · Scout & Ship/Merge = **`Hydrogen · LOW/MEDIUM`** · Slice & Fix = **`Hydrogen · MEDIUM/HIGH`** *(hoặc Sonnet/Opus/Codex)* · `@verifier` = **Model khác worker (`available ∩ allowed`)**. **Cấm `flash_lite`** cho code/test/review; nếu `available ∩ allowed = ∅` thì dừng hỏi.
 
-**Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Hydrogen + Claude Opus`):**
+**Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Hydrogen + Claude Opus / Codex`):**
 ```markdown
 ## Allowed Models
-- Planner / Coordinator / Reviewer / @verifier: Gemini 4 Neon (HIGH) -> Claude Opus -> Gemini 4 Carbon (HIGH) -> Gemini 4 Hydrogen (HIGH)
-- Executors / Workers / Slice / Fix / Ship / Merge: Gemini 4 Hydrogen (MEDIUM/HIGH) -> Claude Sonnet/Opus -> Gemini 4 Carbon
+- Planner / Coordinator / Reviewer / @verifier: Gemini 4 Neon (HIGH) -> Claude Opus / Codex (HIGH) -> Gemini 4 Carbon (HIGH) -> Gemini 4 Hydrogen (HIGH)
+- Executors / Workers / Slice / Fix / Ship / Merge: Gemini 4 Hydrogen (MEDIUM/HIGH) -> Claude Sonnet/Opus / Codex -> Gemini 4 Carbon
 - Forbidden: flash_lite (all coding/test/review), unlisted providers; Hard Stop if available ∩ allowed is empty.
 ```
 
@@ -54,7 +54,7 @@ Use neon-slice to execute Slice <N> from <SPEC_PATH> (verify with <TEST_CMD>, ze
 Use neon-teamwork to execute <SPEC_PATH> across disjoint slices (coordinator keeps 3-part briefs + summaries only, verify with <TEST_CMD>).
 ```
 ```text
-/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on Opus/Carbon/Neon from available ∩ allowed); verify with <TEST_CMD>.
+/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on Opus/Codex/Carbon/Neon from available ∩ allowed); verify with <TEST_CMD>.
 ```
 ```text
 /teamwork <multi-milestone goal> — follow <SPEC_PATH> and AGENTS.md
@@ -65,7 +65,7 @@ Use neon-teamwork to execute <SPEC_PATH> across disjoint slices (coordinator kee
 Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), collect UI / E2E Trace, and run <TEST_CMD>.
 ```
 
-### 7) Review độc lập ở thread mới (`Neon · HIGH` hoặc `Claude Opus` / `Carbon · HIGH` / `Hydrogen · HIGH`)
+### 7) Review độc lập ở thread mới (`Neon · HIGH` hoặc `Claude Opus` / `Codex` / `Carbon · HIGH` / `Hydrogen · HIGH`)
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```
@@ -122,5 +122,5 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 | **Claude Code không đọc `AGENTS.md` hoặc sợ đụng `~/.claude/skills/synced`** | Claude Code mặc định đọc `CLAUDE.md` | Tạo file `CLAUDE.md` đúng 1 dòng `@AGENTS.md`. Cài bằng `neonskill --claude` / `--target all` hoàn toàn không đụng `~/.claude/skills/synced/` hay `~/.claude/plugins/`. |
 | **Neon trên Antigravity tốn kém bất thường hoặc suy luận nông hơn kỳ vọng** | Antigravity app có thể mặc định Neon ở `medium`, hoặc `e2e mcp` chạy trực tiếp trong phiên `Neon · HIGH` | Chủ động chọn **`Neon · HIGH`** cho plan/review (tránh `XHIGH` 8.6x khi không cần); giao click-through `e2e mcp` cho **`Hydrogen · MEDIUM`**; tắt MCP dư thừa; kiểm tra `/usage`. |
 | **Agent bị kẹt ở `Stop` hook khi test suite chạy chậm (`Docker`/`DB`/`E2E`)** | Repo có `team/harness.json` đặt `"stopHook": true` với lệnh test `> 15s` | Đổi `"stopHook": false` trong `team/harness.json` (chỉ dùng `stopHook: true` cho unit test `< 15s`), hoặc tắt toàn cục bằng `agy plugin disable neon-eval`. |
-| **`Unknown model ID: gemini-4-neon` (hoặc `providerRejected` khi spawn worker Orca / T3 Code)** | Tài khoản không có `gemini-4-neon` hoặc skill/prompt hardcode model ngoài `available ∩ allowed` | Kiểm tra `orchestrator_capabilities` (T3) hoặc `ORCA agent installed --json` (Orca) và khai báo `Allowed Models` trong `AGENTS.md`. Trên Orca, chạy `orca orchestration worker-release --dispatch <id>` + dọn worktree dư rồi retry **1 lần** sang lựa chọn tiếp theo trong `available ∩ allowed` (`--agent claude` cho Opus review hoặc `--agent antigravity --model gemini-4-hydrogen --effort high`); dừng hỏi nếu giao rỗng. |
+| **`Unknown model ID: gemini-4-neon` (hoặc `providerRejected` khi spawn worker Orca / T3 Code)** | Tài khoản không có `gemini-4-neon` hoặc skill/prompt hardcode model ngoài `available ∩ allowed` | Kiểm tra `orchestrator_capabilities` (T3) hoặc `ORCA agent installed --json` (Orca) và khai báo `Allowed Models` trong `AGENTS.md`. Trên Orca, chạy `orca orchestration worker-release --dispatch <id>` + dọn worktree dư rồi retry **1 lần** sang lựa chọn tiếp theo trong `available ∩ allowed` (`--agent claude` cho Opus, `--agent codex`, hoặc `--agent antigravity --model gemini-4-hydrogen --effort high`); dừng hỏi nếu giao rỗng. |
 | **`npx github:thapld/neonskill --update` vẫn chạy bản cũ** | `npx` giữ cache bản tải trước đó | Chạy `npx --yes github:thapld/neonskill#main --update` (hoặc `npx --ignore-existing github:thapld/neonskill#main --update`) rồi xác nhận bằng `--check`. |

@@ -79,28 +79,28 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 
 ## 10-Second Quick Router (Gặp tình huống gì → gọi skill nào)
 
-> **Quy tắc chọn model an toàn (`available ∩ allowed`):** Mọi vai trò đều giao khả năng thực tế (`orchestrator_capabilities` / `ORCA agent installed --json` / runtime) với `Allowed Models` trong `AGENTS.md` (fallback chuẩn cho ghế suy luận cao: `Neon · HIGH` → `Claude Opus` → `Carbon · HIGH` → `Hydrogen · HIGH`; **cấm** hạ cấp xuống `flash_lite` hay model ngoài danh sách; xem chi tiết ở `neon-teamwork` và [docs/GUIDE.md](./docs/GUIDE.md)).
+> **Quy tắc chọn model an toàn (`available ∩ allowed`):** Mọi vai trò đều giao khả năng thực tế (`orchestrator_capabilities` / `ORCA agent installed --json` / runtime) với `Allowed Models` trong `AGENTS.md` (fallback chuẩn cho ghế suy luận cao: `Neon · HIGH` → `Claude Opus` / `Codex` → `Carbon · HIGH` → `Hydrogen · HIGH`; **cấm** hạ cấp xuống `flash_lite` hay model ngoài danh sách; xem chi tiết ở `neon-teamwork` và [docs/GUIDE.md](./docs/GUIDE.md)).
 
 | Gặp tình huống gì? | Gọi ngay | Model & Thinking khuyến nghị |
 | :--- | :--- | :--- |
-| Repo cũ bừa bộn rác agent, `PLAN`/`NOTES` rải rác, nhiều steering file chồng chéo | `/neon-cleanup` | Gemini 4 Neon · `HIGH` *(hoặc Opus / Carbon / Hydrogen · `HIGH`)* |
-| Repo mới hoặc cần chuẩn hóa/nâng cấp `AGENTS.md` + `DECISIONS.md` | `/neon-init` | Gemini 4 Neon · `HIGH` *(hoặc Opus / Carbon / Hydrogen · `HIGH`)* |
-| Cần thiết kế tính năng, sửa kiến trúc, hoặc ép Discovery Map (`Fog of war`) trước khi code | `/neon-plan` *(+ `/grill-me`)* | Scout `Hydrogen · LOW` → Neon · `HIGH` *(fallback: Opus / Carbon / Hydrogen · `HIGH`)* |
-| Thực thi 1 slice tuần tự trong worktree (`+ /goal` nếu slice dài) | `neon-slice` *(hoặc `/goal`)* | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` *(hoặc Sonnet / Opus / Carbon)* |
-| Chạy song song nhiều slice disjoint files / nhiều milestone | `neon-teamwork` *(hoặc `/swarm`, `/teamwork`)* | Coordinator: Neon · `HIGH` *(hoặc Opus / Carbon / Hydrogen · `HIGH`)* · Workers: Hydrogen |
-| Audit combined diff (committed + untracked), mở file test trước khi merge | `neon-review` *(thread mới)* | Gemini 4 Neon · `HIGH` *(fallback: Opus / Carbon / Hydrogen · `HIGH`; `XHIGH` nếu rủi ro cao)* |
-| Sửa lỗi Severity 1–2 trong `REVIEW.md` theo test-first (`+ /boost` nếu kẹt 2 lần) | `neon-fix` *(hoặc `/boost`)* | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` *(hoặc Sonnet / Opus / Carbon)* |
-| Lọc file tạm, chốt docs (`README` + 3-line `CHANGELOG`), mở Draft PR | `neon-ship` | Gemini 4 Hydrogen · `LOW`/`MEDIUM` *(hoặc Sonnet / Opus / Carbon)* |
-| Merge PR/nhánh vào `main`, bảo vệ checkout bẩn, sync local & dọn worktree | `neon-merge` | Gemini 4 Hydrogen · `LOW`/`MEDIUM` *(hoặc Sonnet / Opus / Carbon)* |
+| Repo cũ bừa bộn rác agent, `PLAN`/`NOTES` rải rác, nhiều steering file chồng chéo | `/neon-cleanup` | Gemini 4 Neon · `HIGH` *(hoặc Opus / Codex / Carbon / Hydrogen · `HIGH`)* |
+| Repo mới hoặc cần chuẩn hóa/nâng cấp `AGENTS.md` + `DECISIONS.md` | `/neon-init` | Gemini 4 Neon · `HIGH` *(hoặc Opus / Codex / Carbon / Hydrogen · `HIGH`)* |
+| Cần thiết kế tính năng, sửa kiến trúc, hoặc ép Discovery Map (`Fog of war`) trước khi code | `/neon-plan` *(+ `/grill-me`)* | Scout `Hydrogen · LOW` → Neon · `HIGH` *(fallback: Opus / Codex / Carbon / Hydrogen · `HIGH`)* |
+| Thực thi 1 slice tuần tự trong worktree (`+ /goal` nếu slice dài) | `neon-slice` *(hoặc `/goal`)* | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` *(hoặc Sonnet / Opus / Codex / Carbon)* |
+| Chạy song song nhiều slice disjoint files / nhiều milestone | `neon-teamwork` *(hoặc `/swarm`, `/teamwork`)* | Coordinator: Neon · `HIGH` *(hoặc Opus / Codex / Carbon / Hydrogen · `HIGH`)* · Workers: Hydrogen / Codex |
+| Audit combined diff (committed + untracked), mở file test trước khi merge | `neon-review` *(thread mới)* | Gemini 4 Neon · `HIGH` *(fallback: Opus / Codex / Carbon / Hydrogen · `HIGH`; `XHIGH` nếu rủi ro cao)* |
+| Sửa lỗi Severity 1–2 trong `REVIEW.md` theo test-first (`+ /boost` nếu kẹt 2 lần) | `neon-fix` *(hoặc `/boost`)* | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` *(hoặc Sonnet / Opus / Codex / Carbon)* |
+| Lọc file tạm, chốt docs (`README` + 3-line `CHANGELOG`), mở Draft PR | `neon-ship` | Gemini 4 Hydrogen · `LOW`/`MEDIUM` *(hoặc Sonnet / Opus / Codex / Carbon)* |
+| Merge PR/nhánh vào `main`, bảo vệ checkout bẩn, sync local & dọn worktree | `neon-merge` | Gemini 4 Hydrogen · `LOW`/`MEDIUM` *(hoặc Sonnet / Opus / Codex / Carbon)* |
 | Gần chạm 512K context / quota 5h, trước `/clear`, hoặc full handoff trên Orca | `/compact` → `neon-handoff` | Main thread / Coordinator |
-| Xây AI agent product cần hooks (`team/`), `lessons.md`, và golden A/B evals | `/neon-eval` *(opt-in)* | Gemini 4 Neon · `HIGH` *(hoặc Opus / Carbon / Hydrogen · `HIGH`)* |
+| Xây AI agent product cần hooks (`team/`), `lessons.md`, và golden A/B evals | `/neon-eval` *(opt-in)* | Gemini 4 Neon · `HIGH` *(hoặc Opus / Codex / Carbon / Hydrogen · `HIGH`)* |
 | Review read-only độc lập cho `/swarm` workers | `@verifier` (`agents/verifier.md`) | Context mới · khác model worker (`available ∩ allowed`) |
 
 ---
 
 ## Tóm tắt phiên bản gần đây
 
-- **`v2.9.1`**: Bổ sung **Allowlisted Model Capability Check & Graceful Fallback (`available ∩ allowed`)** — kiểm tra capability thực tế (`orchestrator_capabilities`, `ORCA agent installed --json`, runtime options) giao với `Allowed Models` trong `AGENTS.md` để không crash vì `Unknown model ID: gemini-4-neon`, tự fallback theo thứ tự an toàn (`Gemini 4 Neon · HIGH` → `Claude Opus` → `Carbon · HIGH` → `Hydrogen · HIGH`), khóa cứng không hạ cấp xuống `flash_lite` hoặc provider ngoài danh sách (Hard Stop nếu giao rỗng), và thêm cơ chế release-and-retry trong Orca (`worker-release` + dọn worktree dư).
+- **`v2.9.1`**: Bổ sung **Allowlisted Model Capability Check & Graceful Fallback (`available ∩ allowed`)** — kiểm tra capability thực tế (`orchestrator_capabilities`, `ORCA agent installed --json`, runtime options) giao với `Allowed Models` trong `AGENTS.md` để không crash vì `Unknown model ID: gemini-4-neon`, tự fallback theo thứ tự an toàn (`Gemini 4 Neon · HIGH` → `Claude Opus` / `Codex` → `Carbon · HIGH` → `Hydrogen · HIGH`), khóa cứng không hạ cấp xuống `flash_lite` hoặc provider ngoài danh sách (Hard Stop nếu giao rỗng), và thêm cơ chế release-and-retry trong Orca (`worker-release` + dọn worktree dư).
 - **`v2.9.0`**: Bổ sung bộ tài liệu tiếng Việt chuẩn hóa — [docs/GUIDE.md](./docs/GUIDE.md) (Playbook A→Z theo 3 môi trường Antigravity, Orca, Claude Code) & [docs/CHEATSHEET.md](./docs/CHEATSHEET.md) (Prompt mẫu + bảng Troubleshooting), tinh gọn `README.md` thành doorway 5 phút, và mở `neonskill --guide` / `--cheatsheet` (`guide` / `cheatsheet`) ngay trên CLI mà không tăng số lượng skill.
 - **`v2.8.x`**: `v2.8.1` thêm **Brief Rewrite** giữa các vòng sửa lỗi (`neon-fix`, `neon-teamwork`, `neon-slice`) và **Anti-Tool-Bloat / Focused Toolsets** (`neon-teamwork`, `neon-plan`, `neon-init`); `v2.8.0` thêm chế độ tiền-spec tùy chọn **Discovery Map (`Fog of war`)** (`MAP.md`, Sharpness Test, tích hợp `deep-research` & `orca bot item`) trong `neon-plan`.
 - **`v2.7.x`**: `v2.7.1` thêm target hạng nhất **Claude Code (`~/.claude`)** qua `--claude` / `--target all`; `v2.7.0` thêm skill thứ 11 **`neon-merge`** với dirty target-worktree guard, sync local & dọn worktree Orca/Git/T3 Code an toàn.

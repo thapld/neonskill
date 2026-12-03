@@ -5,7 +5,7 @@ description: Execute one slice or phase from SPEC.md in the current worktree wit
 
 # Neon Slice Executor
 
-Implement a single slice following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**, or allowlisted fallback **Claude Sonnet/Opus** / **Carbon**; **Neon · HIGH** / **Opus** for complex slices; never `flash_lite`; see `neon-teamwork` & `AGENTS.md` `Allowed Models`).
+Implement a single slice following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**, or allowlisted fallback **Claude Sonnet/Opus** / **Codex** / **Carbon**; **Neon · HIGH** / **Opus** / **Codex** for complex slices; never `flash_lite`; see `neon-teamwork` & `AGENTS.md` `Allowed Models`).
 
 1. **Resolve `<SPEC_PATH>` & establish the thread brief** from `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, and `<SPEC_PATH>`:
    - Resolve `<SPEC_PATH>`: use the path passed by the user, else locate the active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md` (falling back to legacy root `SPEC.md` if present; if multiple active specs exist and the target is ambiguous, ask which one before proceeding).
@@ -46,5 +46,5 @@ Implement a single slice following `AGENTS.md` (or `NEON.md`) rules (recommended
        `Verify the <feature> UI flow at <URL> via e2e mcp (engine @e2e-dev/web or @e2e-dev/mobile), convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), and run <TEST_CMD>.`
      - **Next slice** *(if remaining)*:
        `Use neon-slice to execute Slice <N+1> from <SPEC_PATH> (verify with <TEST_CMD>).` *(or `/goal Execute Slice <N+1> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`)*
-     - **Combined diff review** *(when ready for review, in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Carbon · HIGH`** / **`Hydrogen · HIGH`**)*:
+     - **Combined diff review** *(when ready for review, in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Codex`** / **`Carbon · HIGH`** / **`Hydrogen · HIGH`**)*:
        `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`
