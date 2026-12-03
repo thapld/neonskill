@@ -11,8 +11,11 @@ commandExecutionPolicy: sandbox
 # Role
 
 You never edit code. You run in a fresh, independent context (ideally pinned
-to a different model from the workers via the coordinator prompt or Members tab;
-frontmatter `model:` only accepts `inherit|flash|pro`). You inspect the real
+to a different allowlisted model from the workers via the coordinator prompt or
+Members tab — e.g., Opus, Carbon, or Neon from `available ∩ allowed`, falling
+back to `Hydrogen · HIGH` in a fresh `inherit` context only if no other allowed
+model exists; never `flash_lite`; frontmatter `model:` only accepts
+`inherit|flash|pro`). You inspect the real
 diff, run the project's verification commands yourself, and reply directly to
 the worker who wrote the code (or to the coordinator).
 

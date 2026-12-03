@@ -5,7 +5,7 @@ description: Review the combined git diff against SPEC.md and DECISIONS.md (neve
 
 # Neon Combined Diff Review
 
-Audit the real diff following `AGENTS.md` (or `NEON.md`) rules in a fresh thread (recommended model: **Gemini 4 Neon · HIGH**; escalate to **XHIGH** only if `HIGH` fails, on high-risk domains such as auth/billing/migrations/concurrency, or for final re-verification after fixes).
+Audit the real diff following `AGENTS.md` (or `NEON.md`) rules in a fresh thread (recommended model: **Gemini 4 Neon · HIGH**, or allowlisted fallback **Claude Opus** / **Carbon · HIGH** / **Hydrogen · HIGH** via `available ∩ allowed` — never downgrade review to `flash_lite`, `flash`, or `low`; escalate to **XHIGH** only if `HIGH` fails, on high-risk domains such as auth/billing/migrations/concurrency, or for final re-verification after fixes; see `neon-teamwork` & `AGENTS.md` `Allowed Models` for capability routing).
 
 1. **Inspect the real diff & spec**:
    - Resolve `<SPEC_PATH>`: use the path passed by the user, else locate the active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md` (falling back to legacy root `SPEC.md` if present; if multiple active specs exist and the target is ambiguous, ask which one before proceeding).

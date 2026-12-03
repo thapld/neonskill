@@ -5,7 +5,7 @@ description: Fix severity 1-2 review findings using test-first discipline withou
 
 # Neon Review Fixer
 
-Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**; escalate to **Neon · XHIGH** or Antigravity `/boost` for hard bugs).
+Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**, or allowlisted executor **Claude Sonnet/Opus** / **Carbon**; escalate to **Neon · XHIGH** / **Opus** or Antigravity `/boost` for hard bugs; never `flash_lite`; see `neon-teamwork` & `AGENTS.md` `Allowed Models`).
 
 1. **Scope**:
    - Read findings from **`REVIEW.md`** at the current worktree root when findings are not pasted directly in chat, and resolve `<SPEC_PATH>` from `REVIEW.md` (or standard spec paths: explicit path, else active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md`, falling back to legacy root `SPEC.md`; ask if ambiguous) for the 2-strike spec check.
@@ -32,7 +32,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended mode
 4. **Return**:
    - Map each `REVIEW.md` finding # → fix (`file:line` + test added) and paste **actual test output** (at least the last 20 lines).
    - Always include a concise **`Next Prompts`** block populated with real `<SPEC_PATH>` and `<TEST_CMD>`:
-     - **Re-verify fixes** *(in a **fresh `Gemini 4 Neon · HIGH`** thread; overwrites `REVIEW.md`)*:
+     - **Re-verify fixes** *(in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Carbon · HIGH`** / **`Hydrogen · HIGH`**; overwrites `REVIEW.md`)*:
        `Use neon-review to re-verify fixes against REVIEW.md, <SPEC_PATH>, and DECISIONS.md (verify with <TEST_CMD>).`
      - **If 2-strike circuit breaker hit**: output `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
      - **If round 3 ends with remaining severity 1–2 issues**: recommend `Use neon-handoff to save state and blockers into HANDOFF.md, then revisit <SPEC_PATH> with neon-plan.`
