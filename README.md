@@ -4,7 +4,11 @@ Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 
 ---
 
-## Điểm mới nổi bật ở v2.8.0, v2.7.x & v2.6.x
+## Điểm mới nổi bật ở v2.8.1, v2.8.0, v2.7.x & v2.6.x
+
+`v2.8.1` áp dụng 2 tối ưu hóa điều phối đa tác nhân gọn nhẹ (chắt lọc từ Google Cloud / Gemini 4 Neon blueprint) mà không làm phình skill hay `AGENTS.md`:
+- **Brief Rewrite ("Prompt Enhancer") giữa các vòng sửa lỗi (`neon-fix`, `neon-teamwork`, `neon-slice`)**: *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Trước Round 2 hoặc Round 3, coordinator/fixer viết lại brief hẹp hơn chỉ gồm: (1) finding Severity 1–2 còn lại kèm `file:line`, (2) đoạn repro / lỗi `<TEST_CMD>` cụ thể, (3) giả thuyết/cách làm vừa thất bại đã loại trừ, và (4) ranh giới `MUST NOT TOUCH` & `DONE WHEN` — gọn inline (chỉ nhờ `Hydrogen` tóm tắt khi log lỗi đa file quá dài), giữ nguyên 2-strike `/boost` và hard cap 3 vòng.
+- **Anti-Tool-Bloat & Focused Toolsets (`neon-teamwork`, `neon-plan`, `neon-init`)**: giữ coordinator tập trung vào `plan + 3-part briefs (owns, MUST NOT TOUCH, DONE WHEN) + concise summaries` (không dán log thô hay file thừa), và giữ bộ tool/MCP tinh gọn theo từng vai trò/project (chỉ bật `e2e` MCP khi cần live browser check, thiết kế custom/MCP tool với schema gọn `< 5` tham số để tránh suy giảm độ chính xác chọn tool, độ trễ và chi phí token).
 
 `v2.8.0` bổ sung chế độ tiền-spec tùy chọn **Discovery Map (`Fog of war`)** vào `neon-plan` ([skills/neon-plan/references/discovery-map.md](skills/neon-plan/references/discovery-map.md)) — giữ nguyên fast path 1 phiên cho 80–90% tác vụ, chỉ bật khi bài toán cần khám phá nhiều phiên trước khi chốt `SPEC.md`:
 - **Low-res Index Map (`MAP.md`) + `Fog of war`**: đặt tại `docs/specs/<YYYY-MM-DD-slug>/MAP.md` (hoặc `.scratch/specs/<YYYY-MM-DD-slug>/MAP.md`) với 7 mục chuẩn (`Destination` giới hạn 1 epic/milestone, `Notes` khóa cứng **"Plan, don't do"**, `Decisions so far` chỉ lưu 1 dòng + pointer tới `DECISIONS.md`/evidence, `Frontier` gắn nhãn `[grilling]`/`[research]`/`[prototype]`/`[task]`, `Blocked`, `Not yet specified (Fog of war)` cấm chẻ trước thành task suy đoán, và `Out of scope`).
@@ -167,9 +171,9 @@ npx --yes github:thapld/neonskill#main --update
 | `neon-init` | Khởi tạo `AGENTS.md` (tĩnh, auto-load), `DECISIONS.md`, API/security hygiene & gợi ý `.gitignore` | Gemini 4 Neon · `HIGH` |
 | `neon-plan` | Scout Phase 0, `10-line Codebase Map`, **Adaptive Grill**, tùy chọn **Discovery Map (`Fog of war`)** trước khi viết `SPEC.md` | Gemini 4 Neon · `HIGH` |
 | `neon-slice` | Thực thi 1 slice trong worktree: Zero-Stub, cấm nới test, hỗ trợ Orca status/browser, gợi ý `/goal` & `/boost` | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
-| `neon-teamwork` | Chọn đúng engine: `/teamwork`, native `swarm`, **Orca `orchestration`**, hoặc T3 Code `delegate_task` + tối ưu batching/caching | Coordinator: Neon `HIGH` · Workers: Hydrogen |
+| `neon-teamwork` | Chọn đúng engine: `/teamwork`, native `swarm`, **Orca `orchestration`**, hoặc T3 Code `delegate_task` + 3-part briefs & Focused Toolsets | Coordinator: Neon `HIGH` · Workers: Hydrogen |
 | `neon-review` | Mở file test đầu tiên, kiểm tra diff đã commit + chưa commit, dán ≥ 20 dòng cuối `<TEST_CMD>`, xuất `Untouched & Why` + `LESSON:` | Gemini 4 Neon · `HIGH` (nâng `XHIGH` nếu fail/rủi ro cao) |
-| `neon-fix` | Sửa lỗi severity 1–2 test-first, có 2-strike plan-check + leo thang `/boost` và hard cap 3 vòng | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
+| `neon-fix` | Sửa lỗi severity 1–2 test-first, **Brief Rewrite** giữa các vòng, 2-strike plan-check + `/boost` và hard cap 3 vòng | Gemini 4 Hydrogen · `MEDIUM`/`HIGH` |
 | `neon-ship` | Lọc file tạm, chốt docs, mở Draft PR (`Merge-Danger Call` + `What I didn't touch & why`), tự link PR & gợi ý `IMPROVE` (`LESSON:` / `/learn`) | Gemini 4 Hydrogen · `LOW`/`MEDIUM` |
 | `neon-merge` | Kiểm tra pre-flight & bảo vệ worktree đích bẩn, merge PR hoặc nhánh local vào `<base>`, sync local checkout/tooling & dọn worktree/nhánh an toàn | Gemini 4 Hydrogen · `LOW`/`MEDIUM` (hoặc Neon · `LOW` nếu có conflict/check) |
 | `neon-handoff` | Lưu trạng thái & blockers vào `HANDOFF.md`, hoặc hướng dẫn Orca full handoff | Main thread / Coordinator |

@@ -31,6 +31,9 @@ Coordinate parallel or large-scale `SPEC.md` execution (recommended coordinator:
    - Warn the user before launching a wide parallel wave (4–5x quota burn) or `XHIGH` fan-out (cost curve: `low` 1x, `medium` 2.5x, `high` 5x, `xhigh` 8.6x — ~72% more than `high`; default coordinator/reviewer to **HIGH** and reserve **XHIGH** for stuck/high-risk gates), keep worker reports short and structured (worker output tokens dominate swarm cost), batch tiny tool results (avoiding `< ~2,050`-token tail re-billing in agent loops), avoid premature history trimming (preserving 95% implicit prompt caching), check `/usage` before spawning new waves, and note that workers paused on quota limits do not auto-resume when quota resets (ping or switch model).
    - Opt-in `neon-eval`: use `neon-eval` only when tracking `team/lessons.md`, `team/failures.jsonl`, or golden A/B eval runs.
    - Collect non-urgent items requiring user approval (paid installs, migrations, pushes, destructive actions) into **one batch list** instead of interrupting repeatedly.
+6. **Coordinator vs. Specialist Context & Focused Toolsets**:
+   - Keep the coordinator on `<SPEC_PATH>` + concise **3-part worker briefs** (**`owns`**, **`MUST NOT TOUCH`**, **`DONE WHEN`**) + short structured summaries — never paste full raw logs or unrelated files into coordinator or worker prompts.
+   - **Lean MCP / Focused Toolsets**: keep only the MCP servers/tools each project or worker role actually needs (enable opt-in `e2e` MCP only when live UI verification is approved; bloated schemas and unused MCPs degrade tool-choice accuracy, latency, and token cost).
 
 ## 2A. Spawn Parallel Workers — T3 Code Worktree Mode
 For each independent slice in the current wave, launch `delegate_task` with:
@@ -38,9 +41,9 @@ For each independent slice in the current wave, launch `delegate_task` with:
 - **Target**: `providerInstanceId: "antigravity"`, `model: "gemini-4-hydrogen"`, using the verified thinking option from `orchestrator_capabilities` (default `medium`; use `high` or `gemini-4-neon` only for unusually complex slices).
 - **Brief** (include all fields in `task`):
   - **GOAL**: one sentence for this slice (`<TEST_CMD>` passes + new test, matching `/goal` discipline).
-  - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>` section, exact files owned by this slice.
+  - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>` section, and exact `owns` file boundaries (summary-only — omit full raw logs or unrelated files).
   - **DONE WHEN**: `<TEST_CMD>` passes and a new test covers the change.
-  - **DO NOT**: explicitly list off-limits files/directories, plus: *"Do the work yourself; do not start subagents; do not edit `HANDOFF.md`; no TODOs/stubs; never loosen or skip tests; run one-off probes/repros inline or in `$TMPDIR` (never inside the repo) and confirm `git status --untracked-files=all` leaves zero stray files outside owned paths."*
+  - **DO NOT** (`MUST NOT TOUCH`): explicitly list off-limits files/directories, plus: *"Do the work yourself; do not start subagents; do not edit `HANDOFF.md`; no TODOs/stubs; never loosen or skip tests; run one-off probes/repros inline or in `$TMPDIR` (never inside the repo) and confirm `git status --untracked-files=all` leaves zero stray files outside owned paths."*
   - **RETURN**: changed files (`file:line`), **pasted test output** (at least last 20 lines, not summarized), branch/worktree info, and blockers/open doubts.
 
 ## 2B. Spawn Parallel Workers — Orca Orchestration Mode
@@ -57,7 +60,7 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 - Never trust an idle batch alone: inspect each worker's output individually (`worker-read` in Orca) for real passing `<TEST_CMD>`, new tests, and zero stub/test-loosening violations.
 - Verify `git status --untracked-files=all` in each worker's workspace contains zero stray files outside owned paths and canonical test directories before marking done or merging.
 - **Single-writer rule**: only the coordinator updates `HANDOFF.md` (kept untracked) after each wave with completed slices and any blockers (`what failed` + `next fix`). In Orca, also update the parent worktree card (`ORCA worktree set --worktree active --comment "<wave status>" --json`).
-- If a worker fails twice on the same assumption, step back and check whether `<SPEC_PATH>` is flawed (or escalate a hard isolated bug to `/boost`) before retrying.
+- Before retrying any failed worker (Round 2+), apply `neon-fix`'s **Brief Rewrite** rule (never resend the same prompt — narrow to remaining `file:line`, failing `<TEST_CMD>` error snippet, ruled-out prior approach, and strict `MUST NOT TOUCH` / `DONE WHEN`). If a worker fails twice on the same assumption, step back and check whether `<SPEC_PATH>` is flawed (or escalate a hard isolated bug to `/boost`) before retrying.
 
 ## 4. Integration Merge (In Dependency Order)
 1. Create or checkout the integration branch (e.g., `feat/<feature>` from default base).
@@ -71,7 +74,7 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
    - **Orca**: start a fresh reviewer worker (`worker-start --worktree current --agent <id>`) leaving `--model` unset unless the user named one.
    - **UI/E2E cost guard**: if UI changed and still needs a live walk-through before/alongside review, dispatch a **`Hydrogen · medium` / `flash`** UI runner first to collect `UI / E2E Trace` + promote deterministic tests before `Neon · HIGH` reviews.
 2. If `severity 1–2` findings exist in `REVIEW.md`:
-   - Fix small ones directly or delegate `neon-fix` (reads `REVIEW.md`), always writing a failing test first without loosening existing tests.
+   - Fix small ones directly or delegate `neon-fix` (reads `REVIEW.md`), always writing a failing test first without loosening existing tests. Before Round 2 or Round 3 retries, rewrite the fix brief per `neon-fix` (remaining Severity 1–2 `file:line`, failing repro/error snippet, ruled-out prior approach, `MUST NOT TOUCH` & `DONE WHEN`; use `Hydrogen` distillation only for large multi-file failure logs).
    - Re-verify with a fresh review (overwriting `REVIEW.md`), capped at **3 rounds**. If the same issue recurs across 2+ rounds, re-check `<SPEC_PATH>` and consider recommending `/boost` for hard bugs. If severity 1–2 issues remain after round 3, log blockers in `HANDOFF.md`, stop, and report to the user.
 3. **Ready-to-paste `Next Prompts`** (populated with real `<SPEC_PATH>` and `<TEST_CMD>`):
    - **UI walk-through first** *(if UI changed and needs live verification before/alongside review, on **`Hydrogen · medium` / `flash`**)*:
