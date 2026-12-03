@@ -21,7 +21,8 @@ Usage:
   ./install.sh --global                  Install into ~/.gemini/config/{skills,agents,plugins} (Antigravity / T3 Code)
   ./install.sh --orca                    Install into ~/.agents/{skills,agents} (Orca shared universal folder)
   ./install.sh --claude                  Install into ~/.claude/{skills,agents} (Claude Code)
-  ./install.sh --target <t>              Target for global install: antigravity | orca | universal | claude | all
+  ./install.sh --codex                   Install into ${CODEX_HOME:-~/.codex}/skills (Codex CLI / App)
+  ./install.sh --target <t>              Target for global install: antigravity | orca | universal | claude | codex | all
   ./install.sh --project [repo-path]     Install into <repo-path>/.agents/{skills,agents,plugins} (default: .)
   ./install.sh --update                  Pull latest main (unless --no-pull) & update auto-detected or explicit target(s)
   ./install.sh --check                   Check installed targets & .neonskill.json versions vs local repo (read-only)
@@ -56,20 +57,90 @@ normalize_target() {
     antigravity|t3|t3-code) echo "antigravity" ;;
     orca|universal) echo "orca" ;;
     claude|claude-code) echo "claude" ;;
+    codex|codex-cli) echo "codex" ;;
     all) echo "all" ;;
     *)
-      echo "Unknown target: $1 (use antigravity, orca, universal, claude, or all)" >&2
+      echo "Unknown target: $1 (use antigravity, orca, universal, claude, codex, or all)" >&2
       exit 1
       ;;
   esac
 }
 
+get_codex_home() {
+  if [[ -n "${CODEX_HOME:-}" ]]; then
+    printf '%s\n' "$CODEX_HOME"
+  else
+    printf '%s\n' "$HOME/.codex"
+  fi
+}
+
+has_neon_meta() {
+  local dir="$1"
+  [[ -f "$dir/$META_FILENAME" ]]
+}
+
+is_safe_managed_skill_name() {
+  local name="$1"
+  [[ -n "$name" && "$name" != .* && "$name" != */* && "$name" != *\\* && "$name" != ".." ]]
+}
+
+read_meta_skills() {
+  local meta_file="$1"
+  [[ -f "$meta_file" ]] || return 1
+  local raw=""
+  if command -v node >/dev/null 2>&1; then
+    raw="$(node -e '
+      const fs = require("fs");
+      const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      if (!data || !Array.isArray(data.skills)) process.exit(2);
+      for (const s of data.skills) {
+        if (typeof s === "string") console.log(s);
+      }
+    ' "$meta_file" 2>/dev/null)" || return 1
+  elif command -v python3 >/dev/null 2>&1; then
+    raw="$(python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+if not isinstance(data, dict) or not isinstance(data.get("skills"), list):
+    sys.exit(2)
+for s in data["skills"]:
+    if isinstance(s, str):
+        print(s)
+' "$meta_file" 2>/dev/null)" || return 1
+  else
+    raw="$(awk '
+      /"skills"[[:space:]]*:/ { in_skills=1 }
+      in_skills {
+        line=$0
+        while (match(line, /"[^"]+"/)) {
+          token=substr(line, RSTART+1, RLENGTH-2)
+          if (token != "skills") print token
+          line=substr(line, RSTART+RLENGTH)
+        }
+        if ($0 ~ /\]/) { in_skills=0; exit }
+      }
+    ' "$meta_file")"
+  fi
+  if [[ -n "$raw" ]]; then
+    local line
+    while IFS= read -r line; do
+      if is_safe_managed_skill_name "$line"; then
+        printf '%s\n' "$line"
+      fi
+    done <<< "$raw"
+  fi
+  return 0
+}
+
 has_neon_skills() {
   local dir="$1"
-  [[ -d "$dir" ]] || return 1
-  local entry
-  for entry in "$dir"/neon-*; do
-    if [[ -e "$entry" || -L "$entry" ]]; then
+  [[ -d "$dir" && -d "$SKILLS_SRC" ]] || return 1
+  local skill_dir name
+  for skill_dir in "$SKILLS_SRC"/neon-*; do
+    [[ -d "$skill_dir" ]] || continue
+    name="$(basename "$skill_dir")"
+    if [[ -e "$dir/$name" || -L "$dir/$name" ]]; then
       return 0
     fi
   done
@@ -92,10 +163,12 @@ has_neon_plugins() {
 
 target_uses_symlinks() {
   local dir="$1"
-  [[ -d "$dir" ]] || return 1
-  local entry
-  for entry in "$dir"/neon-*; do
-    if [[ -L "$entry" ]]; then
+  [[ -d "$dir" && -d "$SKILLS_SRC" ]] || return 1
+  local skill_dir name
+  for skill_dir in "$SKILLS_SRC"/neon-*; do
+    [[ -d "$skill_dir" ]] || continue
+    name="$(basename "$skill_dir")"
+    if [[ -L "$dir/$name" ]]; then
       return 0
     fi
   done
@@ -105,10 +178,12 @@ target_uses_symlinks() {
 count_neon_skills() {
   local dir="$1"
   local count=0
-  if [[ -d "$dir" ]]; then
-    local entry
-    for entry in "$dir"/neon-*; do
-      if [[ -e "$entry" || -L "$entry" ]]; then
+  if [[ -d "$dir" && -d "$SKILLS_SRC" ]]; then
+    local skill_dir name
+    for skill_dir in "$SKILLS_SRC"/neon-*; do
+      [[ -d "$skill_dir" ]] || continue
+      name="$(basename "$skill_dir")"
+      if [[ -e "$dir/$name" || -L "$dir/$name" ]]; then
         count=$((count + 1))
       fi
     done
@@ -183,20 +258,23 @@ write_meta() {
 
   local skills_json=""
   local entry name
-  for entry in "$skill_dest"/neon-*; do
-    if [[ -e "$entry" || -L "$entry" ]]; then
+  if [[ -d "$SKILLS_SRC" ]]; then
+    for entry in "$SKILLS_SRC"/neon-*; do
+      [[ -d "$entry" ]] || continue
       name="$(basename "$entry")"
-      if [[ -n "$skills_json" ]]; then
-        skills_json="${skills_json},
+      if [[ -e "$skill_dest/$name" || -L "$skill_dest/$name" ]]; then
+        if [[ -n "$skills_json" ]]; then
+          skills_json="${skills_json},
     \"${name}\""
-      else
-        skills_json="    \"${name}\""
+        else
+          skills_json="    \"${name}\""
+        fi
       fi
-    fi
-  done
+    done
+  fi
 
   local agents_json=""
-  if [[ -d "$AGENTS_SRC" ]]; then
+  if [[ -n "$agent_dest" && -d "$AGENTS_SRC" ]]; then
     for entry in "$AGENTS_SRC"/*.md; do
       [[ -e "$entry" ]] || continue
       name="$(basename "$entry")"
@@ -302,8 +380,14 @@ while [[ $# -gt 0 ]]; do
       HAS_EXPLICIT_TARGET=1
       shift
       ;;
+    --codex)
+      MODE="global"
+      TARGET="codex"
+      HAS_EXPLICIT_TARGET=1
+      shift
+      ;;
     --target|-t)
-      [[ $# -ge 2 ]] || { echo "Error: --target requires one of: antigravity, orca, universal, claude, all" >&2; exit 1; }
+      [[ $# -ge 2 ]] || { echo "Error: --target requires one of: antigravity, orca, universal, claude, codex, all" >&2; exit 1; }
       MODE="${MODE:-global}"
       TARGET="$(normalize_target "$2")"
       HAS_EXPLICIT_TARGET=1
@@ -394,6 +478,7 @@ if [[ "$ACTION" == "update" ]]; then
 fi
 
 REPO_VERSION="$(get_repo_version)"
+CODEX_HOME_DIR="$(get_codex_home)"
 
 SKILL_DESTS=()
 AGENT_DESTS=()
@@ -412,10 +497,14 @@ resolve_explicit_targets() {
       claude)
         add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
         ;;
+      codex)
+        add_unique_target "$CODEX_HOME_DIR/skills" "" "" "global"
+        ;;
       all)
         add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
         add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
         add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
+        add_unique_target "$CODEX_HOME_DIR/skills" "" "" "global"
         ;;
     esac
   elif [[ "$MODE" == "project" ]]; then
@@ -435,6 +524,7 @@ if [[ "$ACTION" == "check" ]]; then
     add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
     add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
     add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
+    add_unique_target "$CODEX_HOME_DIR/skills" "" "" "global"
     add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "$(pwd)/.agents/plugins" "project"
   fi
 
@@ -452,7 +542,7 @@ if [[ "$ACTION" == "check" ]]; then
     count="$(count_neon_skills "$SKILL_DEST")"
     plugin_count="$(count_installed_plugins "$PLUGIN_DEST")"
     echo "Target: $SKILL_DEST"
-    if [[ "$count" -eq 0 && "$plugin_count" -eq 0 ]]; then
+    if [[ "$count" -eq 0 && "$plugin_count" -eq 0 ]] && ! has_neon_meta "$SKILL_DEST"; then
       echo "  status:    not installed"
       continue
     fi
@@ -475,10 +565,12 @@ if [[ "$ACTION" == "check" ]]; then
       echo "  version:   v$installed_ver (matches local repo v$REPO_VERSION)"
     fi
     echo "  installed: $count/$bundled_count skills ($link_mode)"
-    if [[ -e "$AGENT_DEST/verifier.md" || -L "$AGENT_DEST/verifier.md" ]]; then
-      echo "  agent:     verifier.md present"
-    else
-      echo "  agent:     verifier.md not installed"
+    if [[ -n "$AGENT_DEST" ]]; then
+      if [[ -e "$AGENT_DEST/verifier.md" || -L "$AGENT_DEST/verifier.md" ]]; then
+        echo "  agent:     verifier.md present"
+      else
+        echo "  agent:     verifier.md not installed"
+      fi
     fi
     if [[ -n "$PLUGIN_DEST" ]]; then
       plugin_names="$(list_installed_plugins "$PLUGIN_DEST")"
@@ -495,7 +587,7 @@ if [[ "$ACTION" == "check" ]]; then
 
   echo ""
   if [[ "$any_installed" -eq 0 ]]; then
-    echo "No neonskill installations found. Install with --global, --orca, --claude, --target all, or --project."
+    echo "No neonskill installations found. Install with --global, --orca, --claude, --codex, --target all, or --project."
   elif [[ "$needs_update" -eq 1 ]]; then
     echo "Update available. Run: ./install.sh --update"
   else
@@ -504,22 +596,27 @@ if [[ "$ACTION" == "check" ]]; then
   exit 0
 fi
 
-if [[ "$ACTION" == "update" && "$HAS_EXPLICIT_TARGET" -eq 0 ]]; then
-  if has_neon_skills "$HOME/.gemini/config/skills" || has_neon_plugins "$HOME/.gemini/config/plugins"; then
+if [[ ( "$ACTION" == "update" || "$ACTION" == "uninstall" ) && "$HAS_EXPLICIT_TARGET" -eq 0 ]]; then
+  if has_neon_skills "$HOME/.gemini/config/skills" || has_neon_plugins "$HOME/.gemini/config/plugins" || has_neon_meta "$HOME/.gemini/config/skills"; then
     add_unique_target "$HOME/.gemini/config/skills" "$HOME/.gemini/config/agents" "$HOME/.gemini/config/plugins" "global"
   fi
-  if has_neon_skills "$HOME/.agents/skills"; then
+  if has_neon_skills "$HOME/.agents/skills" || has_neon_meta "$HOME/.agents/skills"; then
     add_unique_target "$HOME/.agents/skills" "$HOME/.agents/agents" "" "global"
   fi
-  if has_neon_skills "$HOME/.claude/skills"; then
+  if has_neon_skills "$HOME/.claude/skills" || has_neon_meta "$HOME/.claude/skills"; then
     add_unique_target "$HOME/.claude/skills" "$HOME/.claude/agents" "" "global"
   fi
-  if has_neon_skills "$(pwd)/.agents/skills" || has_neon_plugins "$(pwd)/.agents/plugins"; then
+  if has_neon_skills "$CODEX_HOME_DIR/skills" || has_neon_meta "$CODEX_HOME_DIR/skills"; then
+    add_unique_target "$CODEX_HOME_DIR/skills" "" "" "global"
+  fi
+  if has_neon_skills "$(pwd)/.agents/skills" || has_neon_plugins "$(pwd)/.agents/plugins" || has_neon_meta "$(pwd)/.agents/skills"; then
     add_unique_target "$(pwd)/.agents/skills" "$(pwd)/.agents/agents" "$(pwd)/.agents/plugins" "project"
   fi
   if [[ "${#SKILL_DESTS[@]}" -eq 0 ]]; then
-    echo "No existing neonskill installations found in ~/.gemini/config/skills, ~/.agents/skills, ~/.claude/skills, or $(pwd)/.agents/skills."
-    echo "Install first with --global, --orca, --claude, --target all, or --project."
+    echo "No existing neonskill installations found in ~/.gemini/config/skills, ~/.agents/skills, ~/.claude/skills, $CODEX_HOME_DIR/skills, or $(pwd)/.agents/skills."
+    if [[ "$ACTION" == "update" ]]; then
+      echo "Install first with --global, --orca, --claude, --codex, --target all, or --project."
+    fi
     exit 0
   fi
 else
@@ -538,8 +635,21 @@ for idx in "${!SKILL_DESTS[@]}"; do
 
   if [[ "$ACTION" == "uninstall" ]]; then
     echo "${PREFIX}Removing skills ($TARGET_MODE) from $SKILL_DEST"
-    for skill_dir in "$SKILLS_SRC"/neon-*; do
-      name="$(basename "$skill_dir")"
+    UNINSTALL_SKILLS=()
+    meta_file="$SKILL_DEST/$META_FILENAME"
+    if meta_skills_out="$(read_meta_skills "$meta_file")"; then
+      if [[ -n "$meta_skills_out" ]]; then
+        while IFS= read -r name; do
+          [[ -n "$name" ]] && UNINSTALL_SKILLS+=("$name")
+        done <<< "$meta_skills_out"
+      fi
+    else
+      for skill_dir in "$SKILLS_SRC"/neon-*; do
+        UNINSTALL_SKILLS+=("$(basename "$skill_dir")")
+      done
+    fi
+
+    for name in "${UNINSTALL_SKILLS[@]+"${UNINSTALL_SKILLS[@]}"}"; do
       dst="$SKILL_DEST/$name"
       if [[ ! -e "$dst" && ! -L "$dst" ]]; then
         echo "  skip (not installed) $name"
@@ -551,7 +661,7 @@ for idx in "${!SKILL_DESTS[@]}"; do
       fi
     done
 
-    if [[ "$NO_AGENTS" -eq 0 && -d "$AGENTS_SRC" ]]; then
+    if [[ "$NO_AGENTS" -eq 0 && -n "$AGENT_DEST" && -d "$AGENTS_SRC" ]]; then
       echo "${PREFIX}Removing agents ($TARGET_MODE) from $AGENT_DEST"
       for agent_file in "$AGENTS_SRC"/*.md; do
         [[ -e "$agent_file" ]] || continue
@@ -637,7 +747,7 @@ for idx in "${!SKILL_DESTS[@]}"; do
       fi
     done
 
-    if [[ "$NO_AGENTS" -eq 0 && -d "$AGENTS_SRC" ]]; then
+    if [[ "$NO_AGENTS" -eq 0 && -n "$AGENT_DEST" && -d "$AGENTS_SRC" ]]; then
       echo "${PREFIX}${verb} agents ($TARGET_MODE) -> $AGENT_DEST"
       if [[ "$DRY_RUN" -eq 0 ]]; then
         mkdir -p "$AGENT_DEST"
@@ -715,5 +825,5 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 elif [[ "$ACTION" == "uninstall" ]]; then
   echo "Uninstall complete."
 else
-  echo "Done (v${REPO_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, or Claude Code to load the updated skills, @verifier agent & neon-eval plugin."
+  echo "Done (v${REPO_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, Claude Code, or Codex to load the updated skills, @verifier agent & neon-eval plugin."
 fi

@@ -43,13 +43,14 @@ function getBundledVersion() {
 const BUNDLED_VERSION = getBundledVersion();
 
 function printUsage() {
-  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code, Orca & Claude Code
+  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code, Orca, Claude Code & Codex
 
 Usage:
   npx github:thapld/neonskill                       Install globally for Antigravity/T3 Code (~/.gemini/config/{skills,agents,plugins})
   npx github:thapld/neonskill --orca                Install globally for Orca shared agents (~/.agents/{skills,agents})
   npx github:thapld/neonskill --claude              Install globally for Claude Code (~/.claude/{skills,agents})
-  npx github:thapld/neonskill --target <t>          Target: antigravity | orca | universal | claude | all
+  npx github:thapld/neonskill --codex               Install globally for Codex CLI / App (~/.codex/skills)
+  npx github:thapld/neonskill --target <t>          Target: antigravity | orca | universal | claude | codex | all
   npx github:thapld/neonskill --project [dir]       Install into <dir>/.agents/{skills,agents,plugins} (works in Antigravity, T3 Code & Orca)
   npx --yes github:thapld/neonskill#main --update   Auto-detect installed targets & update (use #main / --yes to bypass npx cache)
   npx --yes github:thapld/neonskill#main --check    Check installed versions vs bundled & upstream main (read-only)
@@ -122,20 +123,11 @@ function shouldCopyPluginEntry(srcPath) {
   return base !== "__pycache__" && base !== ".DS_Store" && !base.endsWith(".pyc");
 }
 
-function getInstalledNeonSkills(skillsDir) {
-  if (!fs.existsSync(skillsDir)) return [];
-  try {
-    return fs
-      .readdirSync(skillsDir, { withFileTypes: true })
-      .filter(
-        (d) =>
-          d.name.startsWith("neon-") && (d.isDirectory() || d.isSymbolicLink())
-      )
-      .map((d) => d.name)
-      .sort();
-  } catch {
-    return [];
-  }
+function getInstalledNeonSkills(skillsDir, availableSkills = getAvailableSkills()) {
+  if (!skillsDir || !fs.existsSync(skillsDir)) return [];
+  return availableSkills.filter((name) =>
+    pathExists(path.join(skillsDir, name))
+  );
 }
 
 function getInstalledAgents(agentsDir, availableAgents) {
@@ -168,6 +160,7 @@ function writeMeta(
   skillsDir,
   agentsDir,
   pluginsDir,
+  availableSkills,
   availableAgents,
   availablePlugins,
   version = BUNDLED_VERSION
@@ -175,7 +168,7 @@ function writeMeta(
   const metaPath = path.join(skillsDir, META_FILENAME);
   const payload = {
     version,
-    skills: getInstalledNeonSkills(skillsDir),
+    skills: getInstalledNeonSkills(skillsDir, availableSkills),
     agents: getInstalledAgents(agentsDir, availableAgents),
     plugins: getInstalledPlugins(pluginsDir, availablePlugins),
     updatedAt: new Date().toISOString(),
@@ -207,9 +200,10 @@ function normalizeTarget(raw) {
   }
   if (val === "orca" || val === "universal") return "orca";
   if (val === "claude" || val === "claude-code") return "claude";
+  if (val === "codex" || val === "codex-cli") return "codex";
   if (val === "all") return "all";
   console.error(
-    `Error: Unknown target '${raw}'. Use one of: antigravity, orca, universal, claude, all.`
+    `Error: Unknown target '${raw}'. Use one of: antigravity, orca, universal, claude, codex, all.`
   );
   process.exit(1);
 }
@@ -256,6 +250,39 @@ async function fetchUpstreamVersion(timeoutMs = 4000) {
   }
 }
 
+function getCodexHome() {
+  const envHome = (process.env.CODEX_HOME || "").trim();
+  return envHome ? path.resolve(envHome) : path.join(os.homedir(), ".codex");
+}
+
+function isSafeManagedSkillName(name) {
+  return (
+    typeof name === "string" &&
+    name.length > 0 &&
+    !name.startsWith(".") &&
+    !name.includes("/") &&
+    !name.includes("\\") &&
+    name !== ".."
+  );
+}
+
+function getUninstallSkills(skillsDir, selectedSkills, onlyList) {
+  if (onlyList) return onlyList;
+  const meta = readMeta(skillsDir);
+  if (meta && Array.isArray(meta.skills)) {
+    return [...new Set(meta.skills.filter(isSafeManagedSkillName))].sort();
+  }
+  return selectedSkills;
+}
+
+function isTargetInstalled(t, availablePlugins) {
+  return (
+    pathExists(path.join(t.skillsDir, META_FILENAME)) ||
+    getInstalledNeonSkills(t.skillsDir).length > 0 ||
+    getInstalledPlugins(t.pluginsDir, availablePlugins).length > 0
+  );
+}
+
 function buildStandardTargets(projectDir) {
   const antigravityTarget = {
     label: "Antigravity / T3 Code (~/.gemini/config)",
@@ -278,6 +305,17 @@ function buildStandardTargets(projectDir) {
     agentsDir: path.join(os.homedir(), ".claude", "agents"),
     pluginsDir: null,
   };
+  const codexHome = getCodexHome();
+  const codexLabelPath = (process.env.CODEX_HOME || "").trim()
+    ? codexHome
+    : "~/.codex";
+  const codexTarget = {
+    label: `Codex (${codexLabelPath})`,
+    mode: "global",
+    skillsDir: path.join(codexHome, "skills"),
+    agentsDir: null,
+    pluginsDir: null,
+  };
   const projectTarget = {
     label: `Project (${projectDir}/.agents)`,
     mode: "project",
@@ -285,18 +323,25 @@ function buildStandardTargets(projectDir) {
     agentsDir: path.join(projectDir, ".agents", "agents"),
     pluginsDir: path.join(projectDir, ".agents", "plugins"),
   };
-  return { antigravityTarget, orcaTarget, claudeTarget, projectTarget };
+  return {
+    antigravityTarget,
+    orcaTarget,
+    claudeTarget,
+    codexTarget,
+    projectTarget,
+  };
 }
 
 function resolveGlobalTargets(
   target,
-  { antigravityTarget, orcaTarget, claudeTarget }
+  { antigravityTarget, orcaTarget, claudeTarget, codexTarget }
 ) {
   if (target === "all") {
-    return [antigravityTarget, orcaTarget, claudeTarget];
+    return [antigravityTarget, orcaTarget, claudeTarget, codexTarget];
   }
   if (target === "orca") return [orcaTarget];
   if (target === "claude") return [claudeTarget];
+  if (target === "codex") return [codexTarget];
   return [antigravityTarget];
 }
 
@@ -325,7 +370,7 @@ async function runCheck(
   let anyInstalled = false;
 
   for (const t of checkTargets) {
-    const installedSkills = getInstalledNeonSkills(t.skillsDir);
+    const installedSkills = getInstalledNeonSkills(t.skillsDir, availableSkills);
     const installedAgents = getInstalledAgents(t.agentsDir, availableAgents);
     const installedPlugins = getInstalledPlugins(t.pluginsDir, availablePlugins);
     const meta = readMeta(t.skillsDir);
@@ -333,7 +378,7 @@ async function runCheck(
     console.log(`${t.label}`);
     console.log(`  skillsDir: ${t.skillsDir}`);
 
-    if (installedSkills.length === 0 && installedPlugins.length === 0) {
+    if (installedSkills.length === 0 && installedPlugins.length === 0 && !meta) {
       console.log(`  status:    not installed`);
       continue;
     }
@@ -362,11 +407,14 @@ async function runCheck(
     }
 
     console.log(`  version:   ${versionDisplay} (${statusNote})`);
+    const agentSummary = t.agentsDir
+      ? `, ${installedAgents.length}/${availableAgents.length} agents`
+      : "";
     const pluginSummary = t.pluginsDir
       ? `, ${installedPlugins.length}/${availablePlugins.length} plugins`
       : "";
     console.log(
-      `  installed: ${installedSkills.length}/${availableSkills.length} skills, ${installedAgents.length}/${availableAgents.length} agents${pluginSummary}`
+      `  installed: ${installedSkills.length}/${availableSkills.length} skills${agentSummary}${pluginSummary}`
     );
     if (t.pluginsDir) {
       const pluginNames =
@@ -381,7 +429,7 @@ async function runCheck(
   console.log("");
   if (!anyInstalled) {
     console.log(
-      "No neonskill installations found. Install with --global, --orca, --claude, --target all, or --project."
+      "No neonskill installations found. Install with --global, --orca, --claude, --codex, --target all, or --project."
     );
   } else if (hasOutdatedOrLegacy) {
     console.log(
@@ -446,11 +494,15 @@ async function main() {
       mode = "global";
       target = "claude";
       hasExplicitTarget = true;
+    } else if (arg === "--codex") {
+      mode = "global";
+      target = "codex";
+      hasExplicitTarget = true;
     } else if (arg === "--target" || arg === "-t") {
       const val = args[i + 1];
       if (!val || val.startsWith("-")) {
         console.error(
-          "Error: --target requires one of: antigravity, orca, universal, claude, all."
+          "Error: --target requires one of: antigravity, orca, universal, claude, codex, all."
         );
         process.exit(1);
       }
@@ -529,8 +581,13 @@ async function main() {
   }
 
   const standardTargets = buildStandardTargets(projectDir);
-  const { antigravityTarget, orcaTarget, claudeTarget, projectTarget } =
-    standardTargets;
+  const {
+    antigravityTarget,
+    orcaTarget,
+    claudeTarget,
+    codexTarget,
+    projectTarget,
+  } = standardTargets;
 
   if (action === "check") {
     const checkTargets = hasExplicitTarget
@@ -541,6 +598,7 @@ async function main() {
           antigravityTarget,
           orcaTarget,
           claudeTarget,
+          codexTarget,
           projectTarget,
         ]);
 
@@ -554,25 +612,26 @@ async function main() {
   }
 
   let destTargets;
-  if (action === "update" && !hasExplicitTarget) {
+  if ((action === "update" || action === "uninstall") && !hasExplicitTarget) {
     const candidates = deduplicateTargets([
       antigravityTarget,
       orcaTarget,
       claudeTarget,
+      codexTarget,
       projectTarget,
     ]);
-    destTargets = candidates.filter(
-      (t) =>
-        getInstalledNeonSkills(t.skillsDir).length > 0 ||
-        getInstalledPlugins(t.pluginsDir, availablePlugins).length > 0
+    destTargets = candidates.filter((t) =>
+      isTargetInstalled(t, availablePlugins)
     );
     if (destTargets.length === 0) {
       console.log(
-        `No existing neonskill installations found in:\n  - ${antigravityTarget.skillsDir}\n  - ${orcaTarget.skillsDir}\n  - ${claudeTarget.skillsDir}\n  - ${projectTarget.skillsDir}`
+        `No existing neonskill installations found in:\n  - ${antigravityTarget.skillsDir}\n  - ${orcaTarget.skillsDir}\n  - ${claudeTarget.skillsDir}\n  - ${codexTarget.skillsDir}\n  - ${projectTarget.skillsDir}`
       );
-      console.log(
-        `\nInstall first with one of:\n  npx github:thapld/neonskill --global\n  npx github:thapld/neonskill --orca\n  npx github:thapld/neonskill --claude\n  npx github:thapld/neonskill --target all\n  npx github:thapld/neonskill --project`
-      );
+      if (action === "update") {
+        console.log(
+          `\nInstall first with one of:\n  npx github:thapld/neonskill --global\n  npx github:thapld/neonskill --orca\n  npx github:thapld/neonskill --claude\n  npx github:thapld/neonskill --codex\n  npx github:thapld/neonskill --target all\n  npx github:thapld/neonskill --project`
+        );
+      }
       return;
     }
   } else {
@@ -582,20 +641,26 @@ async function main() {
         : resolveGlobalTargets(target, standardTargets);
   }
 
-  const manageAgents = !skipAgents && !onlyList && availableAgents.length > 0;
+  const manageAgentsBase = !skipAgents && !onlyList && availableAgents.length > 0;
   const managePluginsBase =
     !skipPlugins && !onlyList && availablePlugins.length > 0;
 
   for (const targetInfo of destTargets) {
     const { skillsDir, agentsDir, pluginsDir } = targetInfo;
     const targetMode = targetInfo.mode || mode;
+    const manageAgents = manageAgentsBase && Boolean(agentsDir);
     const managePlugins = managePluginsBase && Boolean(pluginsDir);
 
     if (action === "uninstall") {
-      console.log(
-        `${dryRun ? "[dry-run] " : ""}Removing ${selectedSkills.length} skill(s) (${targetMode}) from ${skillsDir}`
+      const skillsToRemove = getUninstallSkills(
+        skillsDir,
+        selectedSkills,
+        onlyList
       );
-      for (const name of selectedSkills) {
+      console.log(
+        `${dryRun ? "[dry-run] " : ""}Removing ${skillsToRemove.length} skill(s) (${targetMode}) from ${skillsDir}`
+      );
+      for (const name of skillsToRemove) {
         const dst = path.join(skillsDir, name);
         if (!pathExists(dst)) {
           console.log(`  skip (not installed) ${name}`);
@@ -643,9 +708,10 @@ async function main() {
 
       const metaPath = path.join(skillsDir, META_FILENAME);
       if (pathExists(metaPath)) {
-        const remainingSkills = getInstalledNeonSkills(skillsDir).filter(
-          (name) => !(dryRun && selectedSkills.includes(name))
-        );
+        const remainingSkills = getInstalledNeonSkills(
+          skillsDir,
+          availableSkills
+        ).filter((name) => !(dryRun && skillsToRemove.includes(name)));
         if (!onlyList || remainingSkills.length === 0) {
           if (dryRun) {
             console.log(`  would remove ${META_FILENAME} -> ${metaPath}`);
@@ -659,6 +725,7 @@ async function main() {
             skillsDir,
             agentsDir,
             pluginsDir,
+            availableSkills,
             availableAgents,
             availablePlugins,
             prevMeta?.version || BUNDLED_VERSION
@@ -742,6 +809,7 @@ async function main() {
           skillsDir,
           agentsDir,
           pluginsDir,
+          availableSkills,
           availableAgents,
           availablePlugins,
           BUNDLED_VERSION
@@ -772,7 +840,7 @@ async function main() {
       ? "Dry-run complete. No files were written or deleted."
       : action === "uninstall"
         ? "Uninstall complete."
-        : `Done (v${BUNDLED_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, or Claude Code to load the updated skills, @verifier agent & neon-eval plugin.`
+        : `Done (v${BUNDLED_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, Claude Code, or Codex to load the updated skills, @verifier agent & neon-eval plugin.`
   );
 }
 

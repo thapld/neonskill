@@ -1,6 +1,6 @@
 # neonskill
 
-Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`) và **Claude Code** (`~/.claude`), tích hợp sẵn với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`), **Claude Code** (`~/.claude`) và **Codex CLI / App** (`~/.codex`), tích hợp sẵn với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
 
 > **Tài liệu đầy đủ (Tiếng Việt + Prompt tiếng Anh copy-paste):**
 > - **Playbook từ A → Z:** [docs/GUIDE.md](./docs/GUIDE.md) · hoặc chạy `npx github:thapld/neonskill --guide` / `node bin/cli.mjs --guide`
@@ -17,7 +17,8 @@ Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 | **Antigravity / T3 Code** | `npx github:thapld/neonskill` | `~/.gemini/config/{skills,agents,plugins}` |
 | **Orca / Universal** | `npx github:thapld/neonskill --orca` | `~/.agents/{skills,agents}` |
 | **Claude Code** | `npx github:thapld/neonskill --claude` | `~/.claude/{skills,agents}` *(giữ nguyên `~/.claude/skills/synced/` & `~/.claude/plugins/`)* |
-| **Cả 3 đích toàn cục** | `npx github:thapld/neonskill --target all` | Đồng bộ cả `~/.gemini/config`, `~/.agents`, `~/.claude` |
+| **Codex CLI / App** | `npx github:thapld/neonskill --codex` | `~/.codex/skills/` *(hoặc `$CODEX_HOME/skills`; bỏ qua `agents/` & `plugins/`; giữ nguyên `.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/`, SQLite)* |
+| **Cả 4 đích toàn cục** | `npx github:thapld/neonskill --target all` | Đồng bộ cả `~/.gemini/config`, `~/.agents`, `~/.claude`, `~/.codex` |
 | **Riêng 1 repo** | `npx github:thapld/neonskill --project [dir]` | `<dir>/.agents/{skills,agents,plugins}` |
 | **Kiểm tra phiên bản** | `npx --yes github:thapld/neonskill#main --check` | So sánh `.neonskill.json` với bản đóng gói & `main` |
 | **Cập nhật mọi nơi đã cài** | `npx --yes github:thapld/neonskill#main --update` | Tự dò mọi target đã cài (`--yes` + `#main` tránh cache `npx`) |
@@ -36,13 +37,14 @@ npx github:thapld/neonskill --uninstall --target all
 
 # Hoặc clone repo và dùng install.sh
 git clone https://github.com/thapld/neonskill.git && cd neonskill
-./install.sh --target all       # hoặc --global | --orca | --claude | --project [repo-path]
+./install.sh --target all       # hoặc --global | --orca | --claude | --codex | --project [repo-path]
 ./install.sh --symlink --global # symlink để phát triển local (giữ symlink khi --update)
 ./install.sh --check            # kiểm tra đối chiếu .neonskill.json với package.json local
 ./install.sh --update           # git pull --ff-only (trừ --no-pull) + cập nhật các target đã cài
 ```
 
-> **Mẹo cho Claude Code:** Thêm file `CLAUDE.md` đúng 1 dòng chứa `@AGENTS.md` ở gốc project để Claude Code dùng chung quy ước với Antigravity / T3 Code / Orca.
+> **Mẹo cho Claude Code:** Thêm file `CLAUDE.md` đúng 1 dòng chứa `@AGENTS.md` ở gốc project để Claude Code dùng chung quy ước với Antigravity / T3 Code / Orca.  
+> **Mẹo cho Codex CLI / App:** Codex đọc trực tiếp `AGENTS.md` ở gốc repo và nạp skill toàn cục từ `~/.codex/skills/` (gọi bằng `$neon-plan`, `$neon-slice`, ... hoặc ngôn ngữ tự nhiên; thư mục `.system/` được giữ nguyên tuyệt đối).
 
 </details>
 
@@ -100,6 +102,7 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.10.0`**: Bổ sung target hạng nhất **Codex CLI / App (`~/.codex/skills`)** qua `--codex`, `--target codex`, `--target all` (4 đích toàn cục) và auto-detection cho `--check` / `--update` / `--uninstall`, hỗ trợ `$CODEX_HOME`, bỏ qua `agents/` & `plugins/` không tương thích (`"agents": []`, `"plugins": []` trong `.neonskill.json`), và khóa bảo vệ tuyệt đối `~/.codex/skills/.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` và SQLite state.
 - **`v2.9.1`**: Bổ sung **Allowlisted Model Capability Check & Graceful Fallback (`available ∩ allowed`)** — kiểm tra capability thực tế (`orchestrator_capabilities`, `ORCA agent installed --json`, runtime options) giao với `Allowed Models` trong `AGENTS.md` để không crash vì `Unknown model ID: gemini-4-neon`, tự fallback theo thứ tự an toàn (`Gemini 4 Neon · HIGH` → `Claude Opus` / `Codex` → `Carbon · HIGH` → `Hydrogen · HIGH`), khóa cứng không hạ cấp xuống `flash_lite` hoặc provider ngoài danh sách (Hard Stop nếu giao rỗng), và thêm cơ chế release-and-retry trong Orca (`worker-release` + dọn worktree dư).
 - **`v2.9.0`**: Bổ sung bộ tài liệu tiếng Việt chuẩn hóa — [docs/GUIDE.md](./docs/GUIDE.md) (Playbook A→Z theo 3 môi trường Antigravity, Orca, Claude Code) & [docs/CHEATSHEET.md](./docs/CHEATSHEET.md) (Prompt mẫu + bảng Troubleshooting), tinh gọn `README.md` thành doorway 5 phút, và mở `neonskill --guide` / `--cheatsheet` (`guide` / `cheatsheet`) ngay trên CLI mà không tăng số lượng skill.
 - **`v2.8.x`**: `v2.8.1` thêm **Brief Rewrite** giữa các vòng sửa lỗi (`neon-fix`, `neon-teamwork`, `neon-slice`) và **Anti-Tool-Bloat / Focused Toolsets** (`neon-teamwork`, `neon-plan`, `neon-init`); `v2.8.0` thêm chế độ tiền-spec tùy chọn **Discovery Map (`Fog of war`)** (`MAP.md`, Sharpness Test, tích hợp `deep-research` & `orca bot item`) trong `neon-plan`.

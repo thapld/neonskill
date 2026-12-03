@@ -1,6 +1,6 @@
-# Cẩm nang vận hành `neonskill` v2.9.1 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v2.10.0 (Playbook từ A → Z)
 
-> **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, hoặc **Claude Code**.  
+> **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
 > **Tra cứu nhanh 1 trang:** xem [docs/CHEATSHEET.md](./CHEATSHEET.md) hoặc chạy `node bin/cli.mjs --cheatsheet` / `npx github:thapld/neonskill --cheatsheet`.
 
@@ -9,7 +9,7 @@
 ## Mục lục
 
 - [Phần 1 — Kiến trúc tổng thể & Các file cốt lõi](#phần-1--kiến-trúc-tổng-thể--các-file-cốt-lõi)
-- [Phần 2 — Cài đặt & Vận hành theo 3 môi trường](#phần-2--cài-đặt--vận-hành-theo-3-môi-trường)
+- [Phần 2 — Cài đặt & Vận hành theo 4 môi trường](#phần-2--cài-đặt--vận-hành-theo-4-môi-trường)
 - [Phần 3 — Ma trận chọn luồng theo bài toán (Decision Matrix)](#phần-3--ma-trận-chọn-luồng-theo-bài-toán-decision-matrix)
 - [Phần 4 — Cẩm nang chi tiết 11 Skill + `@verifier` + `neon-eval`](#phần-4--cẩm-nang-chi-tiết-11-skill--verifier--neon-eval)
 - [Phần 5 — Tối ưu Chi phí, Quota & Chất lượng](#phần-5--tối-ưu-chi-phí-quota--chất-lượng)
@@ -79,18 +79,19 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 
 ---
 
-## Phần 2 — Cài đặt & Vận hành theo 3 môi trường
+## Phần 2 — Cài đặt & Vận hành theo 4 môi trường
 
 ### 2.1 Cài đặt, Cập nhật & Kiểm tra nhanh
 
-`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.9.1`), danh sách skills, agents, plugins và `updatedAt`.
+`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.10.0`), danh sách skills, agents, plugins và `updatedAt`.
 
 | Tác vụ | Lệnh `npx` (không cần clone) | Lệnh `./install.sh` (trong repo clone) |
 | :--- | :--- | :--- |
 | Cài Antigravity / T3 Code (`~/.gemini/config`) | `npx github:thapld/neonskill` | `./install.sh --global` |
 | Cài Orca / Universal (`~/.agents`) | `npx github:thapld/neonskill --orca` | `./install.sh --orca` |
 | Cài Claude Code (`~/.claude`) | `npx github:thapld/neonskill --claude` | `./install.sh --claude` |
-| Cài/đồng bộ cả **3 đích toàn cục** | `npx github:thapld/neonskill --target all` | `./install.sh --target all` |
+| Cài Codex CLI / App (`~/.codex`) | `npx github:thapld/neonskill --codex` | `./install.sh --codex` |
+| Cài/đồng bộ cả **4 đích toàn cục** | `npx github:thapld/neonskill --target all` | `./install.sh --target all` |
 | Cài riêng vào repo (`.agents/`) | `npx github:thapld/neonskill --project [dir]` | `./install.sh --project [repo-path]` |
 | Kiểm tra phiên bản (read-only) | `npx --yes github:thapld/neonskill#main --check` | `./install.sh --check` |
 | Cập nhật mọi nơi đã cài | `npx --yes github:thapld/neonskill#main --update` | `./install.sh --update` *(hoặc `--update --no-pull`)* |
@@ -170,6 +171,13 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 | `/swarm <task>` | `Coordinate parallel disjoint slices in <SPEC_PATH> using subagents/worktrees for editing and a fresh read-only @verifier pass on the combined diff with <TEST_CMD>.` |
 | `/teamwork <goal>` | `Break <goal> into milestones with neon-plan, execute waves via neon-teamwork / isolated worktrees, and gate every wave through neon-review.` |
 | `/compact` | Dùng lệnh `/compact` của Claude Code (hoặc chạy `neon-handoff` để lưu `HANDOFF.md` rồi `/clear`). |
+
+### 2.5 Môi trường 4: Codex CLI / App (`~/.codex`)
+
+- **Đường dẫn cài đặt:** `~/.codex/skills/neon-*` (hoặc `$CODEX_HOME/skills/neon-*` khi đặt biến môi trường `CODEX_HOME`), cài qua `--codex`, `--target codex`, hoặc `--target all`.
+- **Tách biệt định dạng an toàn:** Target `codex` cài đủ **11/11 skill `neon-*`** (kèm thư mục con như `references/`, `scripts/`, `templates/`) và tự động bỏ qua `agents/` (`verifier.md` dùng frontmatter Antigravity/Claude) cũng như `plugins/` (`neon-eval` chỉ dành cho Antigravity/`--project`), ghi `"agents": []`, `"plugins": []` trong `<codexHome>/skills/.neonskill.json`.
+- **Bảo toàn cấu hình & dữ liệu hệ thống:** `neonskill` **tuyệt đối không** sửa, ghi đè hoặc xóa `~/.codex/skills/.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` hoặc các file SQLite state. Riêng `--uninstall --codex` chỉ xóa đúng các thư mục skill do `neonskill` quản lý trong `.neonskill.json` và chính `.neonskill.json`.
+- **Cách Codex đọc `AGENTS.md` & gọi skill:** Codex đọc trực tiếp `AGENTS.md` ở gốc repo (không cần file cầu nối như `CLAUDE.md`) và tự phát hiện các skill trong `~/.codex/skills/`. Có thể gọi trực tiếp bằng `$neon-plan`, `$neon-slice`, `$neon-review`, `$neon-fix`, `$neon-ship`, `$neon-merge` hoặc mô tả yêu cầu bằng ngôn ngữ tự nhiên.
 
 ---
 
