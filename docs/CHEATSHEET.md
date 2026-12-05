@@ -1,4 +1,4 @@
-# `neonskill` v2.10.0 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.11.0 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -104,9 +104,12 @@ Use neon-ship to clean temporary files, update docs (README + 3-line CHANGELOG),
 Use neon-merge to merge this PR/branch into <base>, sync local checkout & tooling, and clean up temporary worktrees and branches.
 ```
 
-### 12) Opt-in AI Agent Harness (`neon-eval`)
+### 12) Opt-in AI Agent Harness & Autoresearch (`neon-eval`)
 ```text
 /neon-eval Inspect this repo, time <TEST_CMD>, and propose suitable opt-in hooks / team / evals setup (ask before writing files).
+```
+```text
+/neon-eval Start an opt-in Autoresearch Git Ratchet Loop on branch autoresearch/<tag> for <metric goal>: copy templates/autoresearch/{program.md,eval.py,results.tsv}, ignore results.tsv/run.log/.eval.sha256, lock eval.py (chmod 444 + .eval.sha256), run up to 20 rounds (HIGH, <60s timeout, no /compact mid-loop; rotate via 15-line HANDOFF.md at 15-20 rounds or stop on 8 consecutive discards).
 ```
 
 ---
@@ -116,7 +119,7 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 | Triệu chứng / Sự cố | Nguyên nhân gốc | Cách xử lý ngay |
 | :--- | :--- | :--- |
 | **Vòng `fix` lặp đi lặp lại cùng một lỗi hoặc dao động giữa 2 cách sửa** | Gửi lại prompt cũ y hệt hoặc giả định thiết kế trong `<SPEC_PATH>` bị sai | 1) Áp dụng **Brief Rewrite** trước Round 2/3 (ghi rõ `Ruled out`).<br>2) Đụng **2-strike**: dừng vá, kiểm tra lại `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>...`.<br>3) Quá **3 vòng**: dừng, chạy `neon-handoff` và quay lại `neon-plan`. |
-| **Gần chạm 512K context hoặc hết quota 5 giờ / tuần** | Thread kéo dài, paste log thô vào coordinator, hoặc bật quá nhiều wave/MCP | Chạy `/compact`; nếu vẫn đầy, chạy `neon-handoff` ở thread chính → `/clear` → nạp lại `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`. Nhớ: worker paused vì quota **không tự chạy tiếp** khi quota hồi (cần ping/đổi model). |
+| **Gần chạm 512K context hoặc hết quota 5 giờ / tuần** | Thread kéo dài, paste log thô vào coordinator, hoặc bật quá nhiều wave/MCP | Chạy `/compact` *(trừ vòng `neon-eval` Autoresearch `< 5m` cache TTL: xoay vòng bằng `HANDOFF.md` 15 dòng mỗi 15–20 vòng)*; nếu vẫn đầy, chạy `neon-handoff` ở thread chính → `/clear` → nạp lại `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`. Nhớ: worker paused vì quota **không tự chạy tiếp** khi quota hồi (cần ping/đổi model). |
 | **`neon-review` / `neon-ship` báo lỗi còn file rác hoặc file ngoài allowlist** | Tạo `*probe*`, `*debug*`, `*repro*` trong repo hoặc quên dọn `REVIEW.md` / `HANDOFF.md` / `.scratch/` | Chạy script dò tạm inline (`node -e` / `python3 -c`) hoặc trong `$TMPDIR`; chạy `git status --untracked-files=all` đối chiếu `Files Touched` và xóa file stray trước khi `git add <explicit paths>`. |
 | **`neon-merge` chặn merge hoặc lỗi xóa worktree / nhánh** | `<main_worktree>` đang có sửa đổi bẩn chồng lấn, hoặc truyền `--delete-branch` trên worktree `main`, hoặc chưa merge hết commit | Không bao giờ `git reset --hard` hay `git branch -D`. Kiểm tra `git -C <main_worktree> status`, dùng `git merge-tree --write-tree`, verify `merge-base --is-ancestor`, rồi dọn từ `<main_worktree>` (`orca worktree rm --worktree "id:..." --delete-branch` chỉ trên nhánh feature, **không** trên `main` và không tự xóa chính worker đang chạy). |
 | **Claude Code không đọc `AGENTS.md` hoặc sợ đụng `~/.claude/skills/synced`** | Claude Code mặc định đọc `CLAUDE.md` | Tạo file `CLAUDE.md` đúng 1 dòng `@AGENTS.md`. Cài bằng `neonskill --claude` / `--target all` hoàn toàn không đụng `~/.claude/skills/synced/` hay `~/.claude/plugins/`. |

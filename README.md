@@ -95,13 +95,14 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 | Lọc file tạm, chốt docs (`README` + 3-line `CHANGELOG`), mở Draft PR | `neon-ship` | Gemini 4 Hydrogen · `LOW`/`MEDIUM` *(hoặc Sonnet / Opus / Codex / Carbon)* |
 | Merge PR/nhánh vào `main`, bảo vệ checkout bẩn, sync local & dọn worktree | `neon-merge` | Gemini 4 Hydrogen · `LOW`/`MEDIUM` *(hoặc Sonnet / Opus / Codex / Carbon)* |
 | Gần chạm 512K context / quota 5h, trước `/clear`, hoặc full handoff trên Orca | `/compact` → `neon-handoff` | Main thread / Coordinator |
-| Xây AI agent product cần hooks (`team/`), `lessons.md`, và golden A/B evals | `/neon-eval` *(opt-in)* | Gemini 4 Neon · `HIGH` *(hoặc Opus / Codex / Carbon / Hydrogen · `HIGH`)* |
+| Xây AI agent product hoặc chạy vòng tối ưu scalar `Autoresearch` (`team/`, `evals/`, `program.md`) | `/neon-eval` *(opt-in)* | Gemini 4 Neon · `HIGH` *(hoặc Opus / Codex / Carbon / Hydrogen · `HIGH`)* |
 | Review read-only độc lập cho `/swarm` workers | `@verifier` (`agents/verifier.md`) | Context mới · khác model worker (`available ∩ allowed`) |
 
 ---
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.11.0`**: Bổ sung chế độ tối ưu opt-in **Autoresearch Git Ratchet Loop** + bộ template `templates/autoresearch/{program.md,eval.py,results.tsv}` vào `neon-eval` (chắt lọc từ `karpathy/autoresearch` + kỷ luật **5-minute cache TTL** của Gemini) cho các bài toán tối ưu đo bằng scalar (`10s–45s`, timeout `< 60s`): nhánh thí nghiệm cô lập `autoresearch/<tag>`, khóa anti-cheat `chmod 444 eval.py` + `.eval.sha256` + `../heldout/`, git ratchet kèm `results.tsv` untracked, quy tắc Karpathy simplicity, và xoay vòng phiên mỗi `15–20` vòng qua `HANDOFF.md` không `/compact` giữa chừng (đồng bộ `neon-handoff`, `neon-ship`, `neon-cleanup`).
 - **`v2.10.0`**: Bổ sung target hạng nhất **Codex CLI / App (`~/.codex/skills`)** qua `--codex`, `--target codex`, `--target all` (4 đích toàn cục) và auto-detection cho `--check` / `--update` / `--uninstall`, hỗ trợ `$CODEX_HOME`, bỏ qua `agents/` & `plugins/` không tương thích (`"agents": []`, `"plugins": []` trong `.neonskill.json`), và khóa bảo vệ tuyệt đối `~/.codex/skills/.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` và SQLite state.
 - **`v2.9.1`**: Bổ sung **Allowlisted Model Capability Check & Graceful Fallback (`available ∩ allowed`)** — kiểm tra capability thực tế (`orchestrator_capabilities`, `ORCA agent installed --json`, runtime options) giao với `Allowed Models` trong `AGENTS.md` để không crash vì `Unknown model ID: gemini-4-neon`, tự fallback theo thứ tự an toàn (`Gemini 4 Neon · HIGH` → `Claude Opus` / `Codex` → `Carbon · HIGH` → `Hydrogen · HIGH`), khóa cứng không hạ cấp xuống `flash_lite` hoặc provider ngoài danh sách (Hard Stop nếu giao rỗng), và thêm cơ chế release-and-retry trong Orca (`worker-release` + dọn worktree dư).
 - **`v2.9.0`**: Bổ sung bộ tài liệu tiếng Việt chuẩn hóa — [docs/GUIDE.md](./docs/GUIDE.md) (Playbook A→Z theo 3 môi trường Antigravity, Orca, Claude Code) & [docs/CHEATSHEET.md](./docs/CHEATSHEET.md) (Prompt mẫu + bảng Troubleshooting), tinh gọn `README.md` thành doorway 5 phút, và mở `neonskill --guide` / `--cheatsheet` (`guide` / `cheatsheet`) ngay trên CLI mà không tăng số lượng skill.
@@ -150,4 +151,12 @@ neonskill/
         ├── SKILL.md
         ├── references/harness-and-evals-guide.md
         └── templates/
+            ├── agents/
+            ├── autoresearch/
+            │   ├── program.md
+            │   ├── eval.py
+            │   └── results.tsv
+            ├── evals/
+            ├── hooks/
+            └── team/
 ```

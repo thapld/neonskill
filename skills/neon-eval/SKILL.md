@@ -1,6 +1,6 @@
 ---
 name: neon-eval
-description: Opt-in harness, lifecycle hooks, reflective memory, tool-trajectory logging, and golden A/B evaluation setup for AI agent products or teams wanting automated regression checks and weekly prompt/harness tuning. Never install into regular app repos unless explicitly requested.
+description: Opt-in harness, lifecycle hooks, reflective memory, tool-trajectory logging, golden A/B evaluation, and Autoresearch git-ratchet scalar optimization loops for AI agent products or measurable optimization tasks. Never install into regular app repos unless explicitly requested.
 ---
 
 # Neon Eval (Opt-In Harness, Memory & Golden A/B Evals)
@@ -19,13 +19,14 @@ Installing `neonskill` now ships the **`neon-eval` Antigravity Plugin** automati
 - **Opt in** when building an **AI agent product**, a repeatable multi-step workflow, or a repo with a **fast local unit suite (`< 15s`)** where you want:
   - `team/` reflective state (`lessons.md`, `harness.json`, `failures.jsonl`, `scoreboard.md`, `changelog.md`),
   - optional repo-local `.agents/hooks.json` (only if the team wants project-checked-in hooks without the global plugin),
-  - `evals/golden/` A/B test cases + `evals/run_golden.py` + weekly tuning (`critic`, `scribe`, `grader`).
+  - `evals/golden/` A/B test cases + `evals/run_golden.py` + weekly tuning (`critic`, `scribe`, `grader`),
+  - optional **Autoresearch** scalar optimization loop (`program.md`, `eval.py`, `results.tsv`) when optimizing a fast deterministic `< 60s` scalar metric.
 - **Skip / do NOT enable** `stopHook` by default on ordinary CRUD/UI repos, and **NEVER enable a blocking `Stop` hook (`no_done_while_red.py`) on slow Docker, database, or full E2E test suites** — keep `Stop` hooks strictly bound to fast unit/smoke checks (`< 15s`) with `"stopHook": false` otherwise.
 
 ## 1. Inspect & Ask Approval First
 
 1. Inspect `.agents/`, `.gitignore`, `package.json` / `pyproject.toml` / `Makefile`, and time `<TEST_CMD>` (measure actual runtime before recommending `"stopHook": true`).
-2. Present a concise summary of which opt-in components fit this repo (`team/`, `team/harness.json`, `evals/`, optional local `.agents/agents/{critic,scribe,grader}.md`, and optional repo-local `.agents/hooks.json`) and **ask for explicit user approval** before writing `team/`, `evals/`, or `.agents/hooks.json` (note: keep `critic.md`/`scribe.md`/`grader.md` scoped to projects that opt in; global `@verifier` stays clean on non-eval repos).
+2. Present a concise summary of which opt-in components fit this repo (`team/`, `team/harness.json`, `evals/`, optional `autoresearch` templates `program.md` + `eval.py` + `results.tsv`, optional local `.agents/agents/{critic,scribe,grader}.md`, and optional repo-local `.agents/hooks.json`) and **ask for explicit user approval** before writing `team/`, `evals/`, `program.md`/`eval.py`, or `.agents/hooks.json` (note: keep `critic.md`/`scribe.md`/`grader.md` scoped to projects that opt in; global `@verifier` stays clean on non-eval repos).
 
 ## 2. Install Approved Templates
 
@@ -36,6 +37,7 @@ Copy only the approved templates from `templates/` into the project:
   - Keep `commandExecutionPolicy: sandbox` on `critic.md` and `grader.md`.
   - Keep tool names **verbatim** (`read_file`, `edit_file`, `write_file`, `run_command`) or omit `tools:` if the target harness uses different tool names; remember frontmatter `model:` only accepts `inherit|flash|pro`.
 - **Golden evals** → `evals/golden/01-sample.md` (from `templates/evals/golden-template.md`) and `evals/run_golden.py`.
+- **Autoresearch scalar optimization (optional, when explicitly opted in)** → `program.md`, `eval.py`, and `results.tsv` from `templates/autoresearch/` (plus adding `results.tsv`, `run.log`, and `.eval.sha256` to `.gitignore`, and keeping `"stopHook": false` on `team/harness.json` so disposable experiment commits are not blocked by `Stop` hooks).
 
 ## 3. Configure `team/harness.json` (Only If `Stop` Hook Approved)
 
@@ -74,3 +76,24 @@ Run `grader` / `critic` / `scribe` (via `/run-workflow` or weekly `/automation` 
 For web or mobile (Android/iOS) apps opting into a structured UI verification harness without coupling `neonskill` to a single runner:
 - **Per-project `verify-<app>` skill**: store app-specific dev-server boot, seed commands, test-fixture login (env/fixtures only, never plaintext secrets), and critical-path checklists in `.agents/skills/verify-<app>/SKILL.md`.
 - **Deterministic UI E2E + `--strict-cache` replay**: use interactive tools (`e2e mcp`, Playwright, `chrome-devtools`, `orca-cli`) to discover/verify flows, then promote them into committed deterministic tests or `--strict-cache` replays (**zero LLM calls in CI**), emitting a structured `UI / E2E Trace` (`trace.md`) on failure while keeping `"stopHook": false` for slow E2E suites.
+
+## 7. Opt-In Autoresearch Git Ratchet Loop (Scalar Optimization Mode)
+
+Strictly **opt-in** for measurable scalar optimization tasks only (never pollute regular app repos, and never replace normal feature development):
+- **Use ONLY when** you have a fast (`10s–45s`, strict `< 60s` timeout) deterministic grader (`eval.py`) outputting `metric: <float>` (latency, bundle size, parser/scraper extraction accuracy, prompt format rubric).
+- **Do NOT use** for normal product features, architecture, DB migrations, or subjective visual taste (`neon-plan` → `neon-slice` / `neon-teamwork` stays the default path).
+- **Templates**: copy from `templates/autoresearch/` (`program.md`, `eval.py`, `results.tsv`) after explicit user approval, keep `"stopHook": false`, and enforce all **5 Core Rules**:
+  1. **Isolated Experiment Branch (`autoresearch/<tag>`)**: ALWAYS run in a dedicated child branch/worktree (`git checkout -b autoresearch/<tag>`) — NEVER on `main` or shared branches so `git reset --hard HEAD~1` only ever touches disposable experiment commits.
+  2. **Anti-Cheat Grader Lock & Hidden Held-out**:
+     - Lock grader read-only + checksum before Round 1: `chmod 444 eval.py && shasum -a 256 eval.py > .eval.sha256`.
+     - Before keeping any win, verify `shasum -a 256 -c .eval.sha256` passes and `git diff --name-only HEAD~1` touches ONLY mutable `target.*` files (if unauthorized files changed or grader was unlocked/edited, `git reset --hard HEAD~1` and stop).
+     - Keep `5–10` unseen validation cases in `../heldout/` **outside** the repo tree (never inspect during the loop; run only on the final winner to detect overfitting).
+  3. **Git Ratchet + Untracked Ledger (`results.tsv`)**:
+     - One falsifiable hypothesis per round → edit ONLY `target.*` → `git commit -am "exp: <short hypothesis>"` → run eval redirected to log (`> run.log 2>&1`, strict timeout `< 60s`) → `grep "^metric:\|^secondary:" run.log` (never flood context with full logs).
+     - Keep commit if `metric` improves strictly beyond the noise floor; otherwise `git reset --hard HEAD~1`.
+     - Log every run (`commit`, `metric`, `sec`, `status` = `keep|discard|crash`, `description`) in **untracked** tab-separated `results.tsv` (keep `results.tsv`, `run.log`, `.eval.sha256` untracked via `.gitignore` so resets preserve failure memory and prevent repeating dead ends).
+  4. **Karpathy Simplicity Rule**: equal `metric` with deleted lines = keep (cleanup win); bloated complexity/hacks for trivial/noisy gains = discard.
+  5. **5-Minute Cache TTL & Session Rotation**:
+     - Keep `program.md` + `eval.py` prefix and thinking effort fixed during a run (`HIGH`; skip `xhigh` unless plateaued).
+     - **Do NOT run `/compact` mid-loop** (compaction wipes the 95% prefix cache). Rotate instead every **15–20 rounds** with a 15-line `HANDOFF.md` (best commit, dead ends, next ideas) and open a fresh session.
+     - Hard stop on `ROUNDS` cap (default `15–50`), **8 consecutive discards**, or unlocked/modified grader.

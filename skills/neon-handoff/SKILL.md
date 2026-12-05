@@ -8,7 +8,7 @@ description: Save concise state, half-done work with file:line, blockers, and th
 Preserve momentum across context resets or quota limits following `AGENTS.md` (or `NEON.md`) rules.
 
 1. **When to use & single-writer rule**:
-   - Prefer `/compact` first when a thread grows long (note Antigravity app's **512K** context ceiling and 5-hour/weekly quota windows); pass a targeted instruction when available (e.g., `/compact Preserve goal, owned paths, shared interfaces, test results, and next unfinished action`).
+   - Prefer `/compact` first when a thread grows long (note Antigravity app's **512K** context ceiling and 5-hour/weekly quota windows); pass a targeted instruction when available (e.g., `/compact Preserve goal, owned paths, shared interfaces, test results, and next unfinished action`) — **except** inside fast-turn optimization loops like `neon-eval` Autoresearch (`< 5m` cache TTL), where compacting breaks the 95% prefix cache: rotate cleanly via `HANDOFF.md` every 15–20 rounds instead.
    - If `/compact` is unavailable, context remains crowded, or limits are imminent, run this skill from the **main thread / coordinator only** (parallel slice workers must never write `HANDOFF.md`).
 2. **Inspect current state**:
    - Resolve `<SPEC_PATH>` (explicit path passed by the user, else active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md`, falling back to legacy root `SPEC.md`; ask if multiple active specs are ambiguous) — or active `<MAP_PATH>` (`docs/specs/*/MAP.md` or `.scratch/specs/*/MAP.md`) when still in `neon-plan` Discovery Map pre-spec mode — and check if `REVIEW.md` is present.
