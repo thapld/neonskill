@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v2.11.1 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v2.11.2 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -83,7 +83,7 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 
 ### 2.1 Cài đặt, Cập nhật & Kiểm tra nhanh
 
-`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.11.1`), danh sách skills, agents, plugins và `updatedAt`.
+`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.11.2`), danh sách skills, agents, plugins và `updatedAt`.
 
 | Tác vụ | Lệnh `npx` (không cần clone) | Lệnh `./install.sh` (trong repo clone) |
 | :--- | :--- | :--- |
@@ -218,6 +218,7 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 - **Mẹo thực chiến (`v2.8.0` Discovery Map & `v2.8.1` Focused Toolsets):**
   - **Adaptive Grill Gate** hỏi theo 5 trục (*Architecture/UX*, *Day-1 scope & non-goals*, *Edge cases*, *`MUST NOT TOUCH`*, *`DONE WHEN`* — với UI nhớ hỏi rõ có cần live browser verification không), đặt `(Recommended)` đầu tiên.
   - **Discovery Map (`Fog of war`, [discovery-map.md](../skills/neon-plan/references/discovery-map.md)):** Chỉ bật khi người dùng yêu cầu hoặc thấy không thể chốt `SPEC.md` trong 1 phiên. Tạo `MAP.md` gồm 7 mục chuẩn (`Destination` giới hạn 1 epic/milestone, `Notes` khóa **"Plan, don't do"**, `Decisions so far` 1 dòng + pointer, `Frontier` gắn `[grilling]` / `[research]` / `[prototype]` / `[task]`, `Blocked`, `Not yet specified (Fog of war)` cấm chẻ task suy đoán, `Out of scope`). Dọn **1 mục `Frontier` mỗi phiên** (`[research]` có thể chạy song song read-only/branch nháp không PR; `[prototype]` là spike vứt đi sau khi chứng minh UX/khả thi; `[task]` chỉ cho manual decision-unblocker, **cấm** code product), hỗ trợ `orca bot item`, và khi hết mù mới gộp `MAP.md` + `DECISIONS.md` thành `SPEC.md`.
+  - **Early-Start Dependency Test (`v2.11.2`):** Trước khi bắt Slice B chờ Slice A, tự hỏi *"What would break if B started before A finished?"* — nếu không có gì gãy (interface đã cố định hoặc file disjoint), cho chạy song song thay vì tuần tự theo thói quen.
   - Chọn **Expand → Migrate batches → Contract** nếu là refactor cơ học toàn repo.
 
 ### 4.4 `neon-slice` — Thực thi 1 Slice chuẩn mực trong Worktree
@@ -236,11 +237,12 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 - **Khi nào dùng / Không dùng:** Dùng khi `<SPEC_PATH>` có nhiều slice chạm **disjoint files** (và tách port/DB nếu chạy service) hoặc dự án dài nhiều milestone; không dùng cho 1–2 file dính nhau (dùng `neon-slice` tiết kiệm gấp 4–5 lần quota).
 - **Model & Thinking khuyến nghị:** Coordinator: **Gemini 4 Neon · `HIGH`** (hoặc fallback allowlisted `Claude Opus` / `Codex` / `Carbon · HIGH` / `Hydrogen · HIGH` theo `available ∩ allowed`); Workers: **Gemini 4 Hydrogen · `MEDIUM`** (hoặc executor trong `available ∩ allowed` như `Codex` / `Claude`; không truyền `--model` không khả dụng); `@verifier`: model khác worker trong `available ∩ allowed`.
 - **Input / Output:** Input là `<SPEC_PATH>`. Output là integration branch đã merge từng bước + chạy `<TEST_CMD>` sau mỗi lần merge, `HANDOFF.md` do duy nhất coordinator cập nhật (single-writer), kết quả `neon-review` / `neon-fix`, và `Next Prompts`.
-- **Mẹo thực chiến (`v2.8.1`):**
+- **Mẹo thực chiến (`v2.8.1`–`v2.11.2`):**
   - **Anti-Tool-Bloat & Focused Toolsets:** Coordinator chỉ giữ `<SPEC_PATH>` + **3-part briefs** (`owns`, `MUST NOT TOUCH`, `DONE WHEN`) + báo cáo ngắn (output token worker chiếm phần lớn chi phí swarm!). Chỉ gắn MCP cần cho vai trò đó.
   - **Phase 0 Scout (`Hydrogen · LOW`/`flash`):** Quét read-only trước khi cấp quyền sửa file trên repo lạ.
   - **Native `/swarm` rule:** Author dùng `workspace: "share"` và commit trước `[done]`; `@verifier` dùng `workspace: "inherit"`; **luôn merge/land commit của worker TRƯỚC KHI gọi `kill`** (`kill` xóa vĩnh viễn workspace).
-  - **Brief Rewrite khi retry worker:** Không gửi lại prompt y hệt khi worker fail ở Round 2+.
+  - **Freeze What Passed (`v2.11.2`):** Khi một slice/worker đã `PASS` review/verify, khóa các file nó sở hữu thành **read-only (`MUST NOT TOUCH`)** cho các vòng sửa sau và **chỉ chạy lại** worker/slice đang fail theo đúng feedback để tránh sửa chỗ này làm hỏng chỗ đã xanh.
+  - **Brief Rewrite khi retry worker:** Không gửi lại prompt y hệt khi worker fail ở Round 2+ — dùng mẫu 5 dòng `FAILED / EXPECTED / SAW / FENCE / DEAD ENDS` (kèm các slice đã `PASS` trong `MUST NOT TOUCH`).
 
 ### 4.6 `neon-review` — Audit Combined Diff Độc lập & `REVIEW.md`
 - **Mục đích:** Kiểm toán **toàn bộ diff đã commit + chưa commit** đối chiếu với `<SPEC_PATH>` và `DECISIONS.md` (không bao giờ tin tóm tắt của builder), xuất báo cáo ra chat và ghi đè `REVIEW.md`.
@@ -257,9 +259,9 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 - **Khi nào dùng / Không dùng:** Dùng khi `REVIEW.md` có Severity 1–2 > 0; bỏ qua Severity 3 trừ khi được yêu cầu rõ.
 - **Model & Thinking khuyến nghị:** **Gemini 4 Hydrogen · `MEDIUM`/`HIGH`** (escalate **Neon · `XHIGH`** hoặc `/boost` khi dính bug khó).
 - **Input / Output:** Đọc `REVIEW.md` + `<SPEC_PATH>`, trả map `finding # → fix (file:line + test added)`, ≥ 20 dòng cuối `<TEST_CMD>`, và `Next Prompts` nhắc chạy lại `neon-review` ở **thread `Neon · HIGH` mới** để ghi đè `REVIEW.md`.
-- **Mẹo thực chiến (`v2.8.1` Brief Rewrite + Circuit Breakers):**
-  - **Brief Rewrite trước Round 2 hoặc Round 3:** *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Chỉ đưa 4 thứ: (1) Severity 1–2 còn lại + `file:line`, (2) repro / error snippet `<TEST_CMD>`, (3) giả thuyết/cách làm vừa fail đã loại trừ, (4) `MUST NOT TOUCH` & `DONE WHEN` (chỉ nhờ `Hydrogen` tóm tắt nếu log đa file quá dài).
-  - **2-strike circuit breaker:** Cùng lỗi fail 2 lần liên tiếp hoặc dao động qua lại → dừng vá, rà lại giả định trong `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
+- **Mẹo thực chiến (`v2.8.1`–`v2.11.2` Brief Rewrite + Circuit Breakers):**
+  - **Brief Rewrite 5 dòng trước Round 2 hoặc Round 3:** *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Chỉ đưa khối 5 dòng gọn: **`FAILED`** (test / finding # + `file:line`), **`EXPECTED`** (hành vi đích từ `<SPEC_PATH>` / test), **`SAW`** (lỗi / hành vi sai thực tế), **`FENCE`** (`owns` + `MUST NOT TOUCH` gồm cả slice đã `PASS` & `DONE WHEN`), **`DEAD ENDS`** (giả thuyết/cách làm vừa fail đã loại trừ) — chỉ nhờ `Hydrogen` tóm tắt nếu log đa file quá dài.
+  - **2-strike circuit breaker:** Nếu **cùng `SAW` lặp lại 2 lần** (vòng lặp đã ngừng học), dao động giữa 2 cách sửa, hoặc đụng bug khó → dừng vá, rà lại giả định trong `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
   - **Hard cap 3 vòng:** Hết Round 3 vẫn còn Severity 1–2 → dừng vòng lặp, chạy `neon-handoff` và quay lại `neon-plan`.
 
 ### 4.8 `neon-ship` — Lọc File Tạm, Chốt Docs & Mở Draft PR

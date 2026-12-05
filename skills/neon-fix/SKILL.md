@@ -17,14 +17,15 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended mode
      3. **Never loosen, skip, or delete an existing valid test** to make `<TEST_CMD>` pass.
      4. Re-run `<TEST_CMD>` in the worktree and verify all tests pass.
 3. **Brief Rewrite, Plan-Check, `/boost` Escalation & Hard Cap**:
-   - **Brief Rewrite ("Prompt Enhancer" before Round 2 or Round 3)**: *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Before starting Round 2 or Round 3 (after a failed test or remaining Severity 1–2 findings in `REVIEW.md`), synthesize a tighter, narrower fix brief containing only:
-     1. Remaining `REVIEW.md` Severity 1–2 finding(s) + exact `file:line`,
-     2. Exact failing repro / `<TEST_CMD>` error snippet,
-     3. Explicitly ruled-out hypothesis / failed approach from the prior round so the retry does not repeat it,
-     4. Strict `MUST NOT TOUCH` & `DONE WHEN` boundary.
+   - **Brief Rewrite ("Prompt Enhancer" before Round 2 or Round 3)**: *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Before starting Round 2 or Round 3 (after a failed test or remaining Severity 1–2 findings in `REVIEW.md`), synthesize a tighter, narrower fix brief around this crisp 5-line feedback block:
+     - `FAILED`: failing test / `REVIEW.md` finding # + exact `file:line`
+     - `EXPECTED`: target behavior from `<SPEC_PATH>` / test
+     - `SAW`: exact observed error / wrong behavior
+     - `FENCE`: `owns` + strict `MUST NOT TOUCH` (including any frozen green slices) & `DONE WHEN`
+     - `DEAD ENDS`: ruled-out prior hypothesis / failed attempt
      *(Keep it lightweight: tighten inline as coordinator/fixer; optionally delegate brief distillation to `Hydrogen` only for large multi-file failure logs — never add ceremony for trivial fixes.)*
    - **Deep Debugging ("Measure before you theorize")**: For stubborn performance or environment-specific findings, measure and table each stage's timing (including OS, disk, mount, DNS, and CPU layers) before theorizing or patching (*"if you did not measure it, say 'not measured'"*).
-   - **2-strike circuit breaker**: If the same finding fails 2 consecutive attempts, oscillates between 2 approaches, or involves a hard bug (race condition, algorithmic flaw, deep state bug), **stop patching lines** (never adjust `temperature`):
+   - **2-strike circuit breaker**: If the **same `SAW` repeats twice** (the loop stopped learning), a finding oscillates between 2 approaches, or it involves a hard bug (race condition, algorithmic flaw, deep state bug), **stop patching lines** (never adjust `temperature`):
      1. Step back and check whether `<SPEC_PATH>` or the slice design has a broken assumption.
      2. Output a ready-to-paste Antigravity `/boost` command so the user can trigger the deep implement → challenge → fix → re-verify loop:
         `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`

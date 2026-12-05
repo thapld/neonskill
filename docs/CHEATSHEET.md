@@ -1,4 +1,4 @@
-# `neonskill` v2.11.1 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.11.2 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -39,7 +39,7 @@ All Frontier/Blocked/Fog items in <MAP_PATH> are clear. Collapse <MAP_PATH> and 
 ```text
 /neon-plan <feature or refactor goal> (run Scout first, Adaptive Grill before SPEC.md, and stop for approval)
 ```
-*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`.)*
+*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`. `v2.11.2`: áp dụng **Early-Start Dependency Test** — chỉ bắt Slice B chờ Slice A nếu thiếu A sẽ gãy, không nối tiếp theo thói quen.)*
 
 ### 4) Thực thi 1 Slice & `/goal` (`neon-slice`)
 ```text
@@ -60,6 +60,7 @@ Use neon-teamwork to execute <SPEC_PATH> across disjoint slices (coordinator kee
 ```text
 /teamwork <multi-milestone goal> — follow <SPEC_PATH> and AGENTS.md
 ```
+*(v2.11.2: **Freeze What Passed** — khóa read-only/`MUST NOT TOUCH` các slice đã `PASS`, chỉ chạy lại slice đang fail.)*
 
 ### 6) Kiểm thử UI E2E tiết kiệm quota (`Hydrogen · MEDIUM`)
 ```text
@@ -76,14 +77,15 @@ Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md 
 ```text
 Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, never loosen tests, verify with <TEST_CMD>).
 ```
-**Mẫu Brief Rewrite (trước Round 2 hoặc Round 3):**
+**Mẫu Brief Rewrite 5 dòng (trước Round 2 hoặc Round 3):**
 ```text
-Fix only remaining REVIEW.md Severity 1-2 finding #<id> at <file:line>.
-Repro / error: <exact failing command & error snippet>.
-Ruled out (DO NOT repeat): <prior failed hypothesis/approach>.
-MUST NOT TOUCH: <off-limits files>. DONE WHEN: <TEST_CMD> passes with a regression test.
+FAILED: <test name or REVIEW.md finding #id at file:line>
+EXPECTED: <target behavior from SPEC / test>
+SAW: <exact observed error or wrong behavior>
+FENCE: owns <paths>; MUST NOT TOUCH <off-limits + frozen PASS slices>; DONE WHEN <TEST_CMD passes>
+DEAD ENDS: <ruled-out prior hypothesis / failed attempt>
 ```
-**Khi kẹt 2 lần liên tiếp / oscillation / race condition:**
+**Khi kẹt (cùng `SAW` lặp lại 2 lần / oscillation / race condition):**
 ```text
 /boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>
 ```
@@ -120,7 +122,7 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 
 | Triệu chứng / Sự cố | Nguyên nhân gốc | Cách xử lý ngay |
 | :--- | :--- | :--- |
-| **Vòng `fix` lặp đi lặp lại cùng một lỗi hoặc dao động giữa 2 cách sửa** | Gửi lại prompt cũ y hệt hoặc giả định thiết kế trong `<SPEC_PATH>` bị sai | 1) Áp dụng **Brief Rewrite** trước Round 2/3 (ghi rõ `Ruled out`).<br>2) Đụng **2-strike**: dừng vá, kiểm tra lại `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>...`.<br>3) Quá **3 vòng**: dừng, chạy `neon-handoff` và quay lại `neon-plan`. |
+| **Vòng `fix` lặp đi lặp lại cùng một lỗi hoặc dao động giữa 2 cách sửa** | Gửi lại prompt cũ y hệt hoặc giả định thiết kế trong `<SPEC_PATH>` bị sai | 1) Áp dụng **Brief Rewrite 5 dòng** (`FAILED / EXPECTED / SAW / FENCE / DEAD ENDS`) trước Round 2/3.<br>2) Đụng **2-strike** (cùng `SAW` lặp lại 2 lần = ngừng học): dừng vá, kiểm tra lại `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>...`.<br>3) Quá **3 vòng**: dừng, chạy `neon-handoff` và quay lại `neon-plan`. |
 | **Gần chạm 512K context hoặc hết quota 5 giờ / tuần** | Thread kéo dài, paste log thô vào coordinator, hoặc bật quá nhiều wave/MCP | Chạy `/compact` *(trừ vòng `neon-eval` Autoresearch `< 5m` cache TTL: xoay vòng bằng `HANDOFF.md` 15 dòng mỗi 15–20 vòng)*; nếu vẫn đầy, chạy `neon-handoff` ở thread chính → `/clear` → nạp lại `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`. Nhớ: worker paused vì quota **không tự chạy tiếp** khi quota hồi (cần ping/đổi model). |
 | **`neon-review` / `neon-ship` báo lỗi còn file rác hoặc file ngoài allowlist** | Tạo `*probe*`, `*debug*`, `*repro*` trong repo hoặc quên dọn `REVIEW.md` / `HANDOFF.md` / `.scratch/` | Chạy script dò tạm inline (`node -e` / `python3 -c`) hoặc trong `$TMPDIR`; chạy `git status --untracked-files=all` đối chiếu `Files Touched` và xóa file stray trước khi `git add <explicit paths>`. |
 | **`neon-merge` chặn merge hoặc lỗi xóa worktree / nhánh** | `<main_worktree>` đang có sửa đổi bẩn chồng lấn, hoặc truyền `--delete-branch` trên worktree `main`, hoặc chưa merge hết commit | Không bao giờ `git reset --hard` hay `git branch -D`. Kiểm tra `git -C <main_worktree> status`, dùng `git merge-tree --write-tree`, verify `merge-base --is-ancestor`, rồi dọn từ `<main_worktree>` (`orca worktree rm --worktree "id:..." --delete-branch` chỉ trên nhánh feature, **không** trên `main` và không tự xóa chính worker đang chạy). |
