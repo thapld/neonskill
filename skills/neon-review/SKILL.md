@@ -16,6 +16,7 @@ Audit the real diff following `AGENTS.md` (or `NEON.md`) rules in a fresh thread
    - **Large PR/diff (optional)**: when a single pass could miss domain-specific defects, split review across focused read-only specialist roles (`@simplicity`, `@edge-cases`, `@security`, `@ux`) while preserving `file:line` and severity 1–3 discipline.
 2. **Audit test files FIRST & verify every claim**:
    - Open all added/modified test files first. Flag any **loosened assertions, skipped tests, mocked-out core logic, or missing coverage** for changed behavior as Severity 1–2.
+   - Audit test quality for **false confidence** (Severity 1–2): **tautological assertions** (expected values recomputed by implementation logic rather than independent spec/example values), **mocked internal collaborators or private state** hiding real bugs, and **brittle DOM-shape UI tests** instead of user-visible behavior.
    - Open every cited `file:line`; reject any claim, number, or "passed" statement without an executed command behind it (*no path, no claim*).
    - Audit for `TODO`s, placeholder stubs, violations of `What We Will NOT Do` or `DECISIONS.md`, logic bugs, edge cases, race conditions, security/secret leaks, and DB/transaction issues.
 3. **Run independent verification**:

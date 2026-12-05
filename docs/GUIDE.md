@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v2.11.0 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v2.11.1 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -83,7 +83,7 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 
 ### 2.1 Cài đặt, Cập nhật & Kiểm tra nhanh
 
-`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.11.0`), danh sách skills, agents, plugins và `updatedAt`.
+`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.11.1`), danh sách skills, agents, plugins và `updatedAt`.
 
 | Tác vụ | Lệnh `npx` (không cần clone) | Lệnh `./install.sh` (trong repo clone) |
 | :--- | :--- | :--- |
@@ -225,7 +225,8 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 - **Khi nào dùng / Không dùng:** Dùng cho feature tuần tự hoặc từng slice đơn lẻ (kết hợp `/goal` nếu slice dài); không dùng cho multi-wave song song (dùng `neon-teamwork`).
 - **Model & Thinking khuyến nghị:** **Gemini 4 Hydrogen · `MEDIUM`/`HIGH`** (chuyển **Neon · `HIGH`** cho slice đặc biệt phức tạp).
 - **Input / Output:** Input là `<SPEC_PATH>` + slice number. Output là code + test mới trong thư mục test chuẩn, `git status --untracked-files=all` sạch, **≥ 20 dòng cuối thực tế của `<TEST_CMD>`**, và khối **`Next Prompts`** (kèm prompt UI check bằng `Hydrogen · MEDIUM`, slice tiếp theo, và `neon-review` trên `Neon · HIGH`).
-- **Mẹo thực chiến (`v2.6.2`–`v2.8.1`):**
+- **Mẹo thực chiến (`v2.6.2`–`v2.11.1`):**
+  - **Test Quality & Seam Rules (`v2.11.1`):** Thực thi **Incremental Red → Green** từng test một (tránh viết dồn test đoán trước khi implement); assert qua **public seams & hành vi người dùng** (không test cấu trúc DOM giòn hay mock nội bộ); tuyệt đối cấm **tautological assertions** (tự tính `expected` bằng chính logic code thay vì ví dụ độc lập từ `<SPEC_PATH>`).
   - **Promote Ad-hoc → Deterministic UI Regression Test:** Nếu dùng `e2e mcp`, Playwright, `chrome-devtools`, hoặc `orca-cli` kiểm thử tương tác UI (test cả empty/invalid/loading/reload + thêm inline SVG favicon để khỏi nhiễu 404 `/favicon.ico`), **bắt buộc** chuyển flow đã pass thành E2E test xác định đã commit (**0 LLM calls trong CI**, dùng env/fixture cho credential).
   - **Deep Debugging (`Measure before you theorize`):** Gặp bug hiệu năng/môi trường khó, đo và lập bảng thời gian từng tầng (OS, disk, mount, DNS, CPU) trước khi đoán (*"if you did not measure it, say 'not measured'"*).
   - **Brief Rewrite & `/boost`:** Nếu fail lặp lại, viết lại brief hẹp hơn; sau 2 lần fail giống nhau hoặc oscillation, dừng vá và đề xuất `/boost`.
@@ -246,7 +247,8 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 - **Khi nào dùng / Không dùng:** Dùng sau khi xong implement/integration merge, ở một **thread mới hoàn toàn (fresh context)**; không dùng chính worker vừa viết code để tự review cuối.
 - **Model & Thinking khuyến nghị:** **Gemini 4 Neon · `HIGH`** *(fallback allowlisted: **`Claude Opus` / `Codex`** → `Carbon · HIGH` → `Hydrogen · HIGH`; chỉ lên `XHIGH` nếu `HIGH` fail, domain rủi ro cao như auth/billing/migrations/concurrency, hoặc vòng re-review chốt cuối sau khi fix; cấm `flash_lite`/`flash`)*.
 - **Input / Output:** Đọc `AGENTS.md`, `DECISIONS.md`, `<SPEC_PATH>`, mở **file test đầu tiên** (bắt lỗi nới assertion/skip test/mock core logic), kiểm tra **Whitelist file hygiene** (`git status --untracked-files=all` ngoài `Files Touched` = Severity 2), chạy `<TEST_CMD>` + `osv-scanner scan source -r .` (nếu đổi lockfile/manifest và có binary). Xuất **`REVIEW.md`** (untracked) gồm `<SPEC_PATH>`, bảng coverage (**Passed / Failed / Untested-Blocked**), **`UI / E2E Trace`** (nếu chạy UI/E2E), **`Untouched & Why`**, output thực tế ≥ 20 dòng cuối, findings đánh số (`1` blocker, `2` must-fix, `3` nit) và **`LESSON: <one sentence mechanism, no blame>`** khi `REJECT`.
-- **Mẹo thực chiến (`UI/E2E Cost Rule`):**
+- **Mẹo thực chiến (`v2.11.1` Test Audit & `UI/E2E Cost Rule`):**
+  - **Test Quality Audit (`v2.11.1`):** Ngoài lỗi nới assertion/skip test/mock core logic, gắn cờ Severity 1–2 mọi test gây ảo giác an toàn: **tautological assertions** (tự tính `expected` bằng logic code), **mock collaborator nội bộ / private state**, và **test UI bám DOM shape giòn** thay vì hành vi người dùng.
   - Chạy deterministic CLI test trước (`0` MCP LLM turns).
   - `e2e mcp` tự nó không gọi LLM, **nhưng** mỗi lượt `observe`/`tap`/`screenshot` trong phiên `Neon · HIGH` sẽ re-bill toàn bộ context review theo giá Neon (`$3/$15`) + high thinking! Vì vậy, khi cần interactive `e2e mcp` / browser walk-through lúc review, hãy **ủy quyền click-through & gom `test_lines` / screenshot cho subagent rẻ (`flash` hoặc `Hydrogen · MEDIUM`)** để chỉ nhận về **`UI / E2E Trace`** gọn.
 

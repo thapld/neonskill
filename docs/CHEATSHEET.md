@@ -1,4 +1,4 @@
-# `neonskill` v2.11.0 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.11.1 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -48,6 +48,7 @@ Use neon-slice to execute Slice <N> from <SPEC_PATH> (verify with <TEST_CMD>, ze
 ```text
 /goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.
 ```
+*(v2.11.1: Incremental Red → Green từng test; assert qua public seams/hành vi UI; cấm tautological assertions.)*
 
 ### 5) Chạy Song song & Nhiều Milestone (`neon-teamwork` / `/swarm` / `/teamwork`)
 ```text
@@ -69,6 +70,7 @@ Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from t
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```
+*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2.)*
 
 ### 8) Sửa lỗi, Brief Rewrite & `/boost` (`neon-fix`)
 ```text
