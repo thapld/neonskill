@@ -1,4 +1,4 @@
-# `neonskill` v2.11.2 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.12.0 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -113,7 +113,7 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 /neon-eval Inspect this repo, time <TEST_CMD>, and propose suitable opt-in hooks / team / evals setup (ask before writing files).
 ```
 ```text
-/neon-eval Start an opt-in Autoresearch Git Ratchet Loop on branch autoresearch/<tag> for <metric goal>: copy templates/autoresearch/{program.md,eval.py,results.tsv}, ignore results.tsv/run.log/.eval.sha256, lock eval.py (chmod 444 + .eval.sha256), run up to 20 rounds (HIGH, <60s timeout, no /compact mid-loop; rotate via 15-line HANDOFF.md at 15-20 rounds or stop on 8 consecutive discards).
+/neon-eval Start an opt-in Autoresearch Git Ratchet Loop on branch autoresearch/<tag> for <metric goal>: copy templates/autoresearch/{program.md,eval.py,ratchet.py,results.tsv}, ignore results.tsv/run.log/.eval.sha256, lock eval.py + ratchet.py (chmod 444) and run --init-lock --baseline --runs 5 for 1-sigma noise floor, run the 30s deliberate-fail smoke test (confirm exit 96 + auto-revert), then run up to 20 rounds (HIGH, <60s timeout, trace-driven via FAIL_TRACE + near_miss, 5-miss Bilevel Meta-Loop updating only ## ACTIVE STRATEGY, no /compact mid-loop; rotate via 15-line HANDOFF.md at R15-20 and run Blind @verifier + ../heldout check).
 ```
 
 ---

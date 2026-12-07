@@ -102,6 +102,7 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.12.0`**: Nâng cấp hardening cho chế độ opt-in **Autoresearch** trong `neon-eval` & `@verifier`: bổ sung **`ratchet.py`** thuần Python 3 stdlib (chạy đồng nhất macOS + Linux không cần GNU `timeout`/`sha256sum`, cưỡng chế 4 cổng anti-cheat `99 TAMPERED` / `98 OUT OF SCOPE` / `97 TIMEOUT` / `96 GUARD FAIL` với `python3 -I` + tự `git reset --hard HEAD~1`), chuẩn 3 dòng máy đọc cho **`eval.py`** (`METRIC:` / `GUARD:` / `FAIL_TRACE: ≤240 chars`, log chi tiết vào `run.log`), trạng thái **`near_miss`** (`0.4σ–1.0σ`) trong `results.tsv`, **5-seed noise floor (`Δ > 1σ`)** + **30s deliberate-fail smoke test**, **Outer Bilevel Meta-Loop** sau 5 lần miss liên tiếp (Tabu list + ghép cặp `near_miss` hoặc `/fork`, chỉ cập nhật mục `## ACTIVE STRATEGY` cuối `program.md` tránh 4 Cache Killers `K1`–`K4`), và giao thức **Blind `@verifier` Audit** (bỏ toàn bộ lời giải thích của builder, mặc định `REJECT` nếu thiếu bất kỳ bằng chứng raw nào).
 - **`v2.11.2`**: Bổ sung 2 tinh chỉnh gọn vào `neon-plan`, `neon-teamwork` & `neon-fix`: **Early-Start Dependency Test** (*"What would break if B started before A finished?"* — chạy song song ngay khi interface chốt/files disjoint), **Freeze What Passed** (khóa read-only/`MUST NOT TOUCH` các slice/file đã `PASS` và chỉ chạy lại slice đang fail), cùng mẫu **Brief Rewrite 5 dòng** (`FAILED / EXPECTED / SAW / FENCE / DEAD ENDS`) và khóa 2-strike nếu **cùng `SAW` lặp lại 2 lần**.
 - **`v2.11.1`**: Bổ sung **Test Quality & Seam Rules** (chắt lọc từ Matt Pocock's TDD Slice Loop) vào `neon-slice` và `neon-review`: thực thi **Incremental Red → Green** từng test một, assert qua **public seams & hành vi người dùng** (tránh DOM shape giòn hoặc mock nội bộ), và cấm **tautological assertions** (tự tính `expected` bằng chính logic implementation); `neon-review` gắn cờ Severity 1–2 mọi test gây ảo giác an toàn.
 - **`v2.11.0`**: Bổ sung chế độ tối ưu opt-in **Autoresearch Git Ratchet Loop** + bộ template `templates/autoresearch/{program.md,eval.py,results.tsv}` vào `neon-eval` (chắt lọc từ `karpathy/autoresearch` + kỷ luật **5-minute cache TTL** của Gemini) cho các bài toán tối ưu đo bằng scalar (`10s–45s`, timeout `< 60s`): nhánh thí nghiệm cô lập `autoresearch/<tag>`, khóa anti-cheat `chmod 444 eval.py` + `.eval.sha256` + `../heldout/`, git ratchet kèm `results.tsv` untracked, quy tắc Karpathy simplicity, và xoay vòng phiên mỗi `15–20` vòng qua `HANDOFF.md` không `/compact` giữa chừng (đồng bộ `neon-handoff`, `neon-ship`, `neon-cleanup`).
@@ -157,6 +158,7 @@ neonskill/
             ├── autoresearch/
             │   ├── program.md
             │   ├── eval.py
+            │   ├── ratchet.py
             │   └── results.tsv
             ├── evals/
             ├── hooks/

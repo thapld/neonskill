@@ -750,7 +750,11 @@ async function main() {
           console.log(`  ${wouldVerb} ${name} -> ${dst}`);
         } else {
           fs.rmSync(dst, { recursive: true, force: true });
-          fs.cpSync(src, dst, { recursive: true, force: true });
+          fs.cpSync(src, dst, {
+            recursive: true,
+            force: true,
+            filter: shouldCopyPluginEntry,
+          });
           console.log(`  ${doneVerb} ${name} -> ${dst}`);
         }
       }

@@ -162,32 +162,32 @@ Với các repo web hoặc mobile (Android/iOS) muốn opt-in harness kiểm th�
 
 ---
 
-## 6. Opt-in Autoresearch Git Ratchet Loop (Tối ưu Scalar)
+## 6. Opt-in Autoresearch Git Ratchet Loop (Tối ưu Scalar — Hardened `v2.12.0`)
 
-Chắt lọc từ `karpathy/autoresearch` + kỷ luật **5-minute prompt cache TTL** của Gemini, dành riêng cho bài toán tối ưu đo được bằng một con số (`metric: <float>`). **Giữ nguyên tắc opt-in nghiêm ngặt**: không tự cài vào repo app thường.
+Chắt lọc từ `karpathy/autoresearch` + kỷ luật **5-minute prompt cache TTL** của Gemini + bộ khóa anti-cheat thuần Python (`ratchet.py`), dành riêng cho bài toán tối ưu đo được bằng một con số (`METRIC: <float>`). **Giữ nguyên tắc opt-in nghiêm ngặt**: không tự cài vào repo app thường.
 
 ### 6.1 Khi nào DÙNG vs KHÔNG DÙNG
-- **CHỈ DÙNG** khi có grader xác định chạy nhanh (`10s–45s`, hard timeout `< 60s`) qua `eval.py` xuất ra `metric: <float>` (ví dụ: latency p95, bundle size, độ chính xác parser/scraper, rubric định dạng prompt).
+- **CHỈ DÙNG** khi có grader xác định chạy nhanh (`15s–45s`, hard timeout `< 60s`) qua `eval.py` xuất đúng **3 dòng chuẩn máy đọc** (`METRIC: <float>`, `GUARD: PASS|FAIL`, `FAIL_TRACE: <≤240 chars>`, toàn bộ log chi tiết ghi vào `run.log`) cho latency p95, bundle size, độ chính xác parser/scraper, hoặc rubric định dạng prompt.
 - **KHÔNG DÙNG** cho tính năng sản phẩm bình thường, thiết kế kiến trúc, DB migration, hoặc thẩm mỹ giao diện chủ quan (`neon-plan` → `neon-slice` / `neon-teamwork` vẫn là luồng mặc định).
-- **Templates**: copy từ `skills/neon-eval/templates/autoresearch/{program.md,eval.py,results.tsv}`, đặt `"stopHook": false` trong `team/harness.json`, và thêm `results.tsv`, `run.log`, `.eval.sha256` vào `.gitignore`.
+- **Templates**: copy từ `skills/neon-eval/templates/autoresearch/{program.md,eval.py,ratchet.py,results.tsv}`, đặt `"stopHook": false` trong `team/harness.json`, và thêm `results.tsv`, `run.log`, `.eval.sha256` vào `.gitignore`.
 
-### 6.2 5 Quy tắc cốt lõi (5 Core Rules)
+### 6.2 Pre-Flight, Portable `ratchet.py`, Bilevel Meta-Loop & Blind `@verifier`
 1. **Nhánh thí nghiệm cô lập (`autoresearch/<tag>`)**:
-   - LUÔN chạy trên branch/worktree con riêng (`git checkout -b autoresearch/<tag>`), TUYỆT ĐỐI không chạy trên `main` hay nhánh dùng chung để `git reset --hard HEAD~1` chỉ chạm commit thí nghiệm dùng 1 lần.
-2. **Khóa Anti-Cheat Grader & Hidden Held-out**:
-   - Trước Round 1: khóa chỉ-đọc + băm SHA-256: `chmod 444 eval.py && shasum -a 256 eval.py > .eval.sha256`.
-   - Trước khi giữ bất kỳ thắng lợi nào: chạy `shasum -a 256 -c .eval.sha256` và kiểm tra `git diff --name-only HEAD~1` chỉ chạm đúng file `target.*` cho phép. Nếu file ngoài phạm vi bị sửa hoặc grader bị mở khóa/chỉnh sửa → `git reset --hard HEAD~1` và **STOP ngay**.
-   - Giữ `5–10` test case ẩn trong `../heldout/` **bên ngoài** cây repo (không đọc/tinh chỉnh theo `../heldout/` trong vòng lặp; chỉ chạy ở bước kiểm tra bản thắng cuối để phát hiện overfitting).
-3. **Git Ratchet + Sổ cái không track (`results.tsv`)**:
-   - Mỗi vòng thử đúng 1 giả thuyết bác bỏ được → sửa **chỉ** `target.*` → `git commit -am "exp: <short hypothesis>"` → chạy eval đẩy log ra file (`> run.log 2>&1`, timeout `< 60s`) → đọc gọn bằng `grep "^metric:\|^secondary:" run.log` (không đổ full log làm phình context).
-   - Giữ commit nếu `metric` cải thiện vượt ngưỡng nhiễu; ngược lại `git reset --hard HEAD~1`.
-   - Ghi mọi lượt (`commit`, `metric`, `sec`, `status` = `keep|discard|crash`, `description`) vào file tab-separated **untracked** `results.tsv` (giữ `results.tsv`, `run.log`, `.eval.sha256` ngoài git qua `.gitignore` để `git reset` không xóa mất trí nhớ thất bại).
-4. **Karpathy Simplicity Rule**:
-   - `metric` bằng nhau nhưng xóa bớt dòng / đơn giản hóa code = **keep** (thắng về độ gọn); code phức tạp/hack chỉ để ăn điểm lẻ/nhiễu = **discard**.
-5. **5-Minute Cache TTL & Xoay vòng phiên (`HANDOFF.md`)**:
-   - Giữ cố định prefix `program.md` + `eval.py` và mức thinking (`HIGH`; bỏ qua `xhigh` trừ khi chạm plateau).
-   - **KHÔNG chạy `/compact` giữa vòng lặp** (compaction xóa sạch 95% prefix cache). Thay vào đó, cứ mỗi **15–20 vòng**, xuất `HANDOFF.md` tối đa **15 dòng** (commit tốt nhất, danh sách dead ends đã loại, hướng thử tiếp theo) rồi mở phiên mới.
-   - **Hard Stop** khi chạm giới hạn `ROUNDS` (mặc định `15–50`), **8 lần discard liên tiếp**, hoặc grader bị mở khóa/sửa đổi.
+   - LUÔN chạy trên branch/worktree con riêng (`git checkout -b autoresearch/<tag>`), TUYỆT ĐỐI không chạy trên `main` hay nhánh dùng chung để `git reset --hard HEAD~1` chỉ chạm commit thí nghiệm.
+2. **Khóa Grader + `ratchet.py` & 5-Seed Noise Floor (`Δ > 1σ`)**:
+   - Trước Round 1: khóa chỉ-đọc cả hai file và chạy baseline 5 lần (dùng `--runs 7` nếu nhiễu) bằng `ratchet.py` thuần Python 3 stdlib (chạy đồng nhất trên macOS & Linux, không cần GNU `timeout`/`sha256sum`):
+     `chmod 444 eval.py ratchet.py && python3 ratchet.py --init-lock --baseline --runs 5 --target <target> --direction <lower|higher>`
+   - Mọi chiến thắng giữ lại phải vượt **`Δ > 1σ`**; `eval.py` tự kiểm tra toàn vẹn số lượng assertion và giữ `5–10` case ẩn trong `../heldout/` **bên ngoài** cây repo.
+3. **30-Second Deliberate-Fail Smoke Test**:
+   - Cố tình sửa hỏng `<target>` 1 lần → commit → chạy `python3 ratchet.py --target <target>` → xác nhận thoát mã **`96` (`GUARD FAIL`)** và tự `git reset --hard HEAD~1` trước khi vào `/goal` hoặc headless loop (`agy -p --model gemini-4-neon-high --mode auto --output-format json "..."`).
+4. **4 Cổng Anti-Cheat (`python3 -I eval.py`) & `near_miss` trong `results.tsv`**:
+   - `ratchet.py` chạy `eval.py` ở chế độ cô lập (`python3 -I` chặn monkey-patch qua `PYTHONPATH`/`sitecustomize`) và tự động `git reset --hard HEAD~1` khi dính bất kỳ cổng nào: **`99` (`TAMPERED`)**, **`98` (`OUT OF SCOPE`)**, **`97` (`TIMEOUT`)**, **`96` (`GUARD FAIL`)**.
+   - Ghi mọi lượt vào `results.tsv` (`round\tcommit\tmetric\tdelta\tsigma\tstatus\tdescription\ttrace`) với 3 trạng thái chính: **`keep`** (`Δ > 1σ` + Karpathy Simplicity Rule), **`near_miss`** (`0.4σ–1.0σ`, tự revert nhưng lưu trace để ghép cặp các chỉnh sửa bổ trợ sau), **`discard`** (`Δ < 0.4σ`). Luôn nạp `FAIL_TRACE` + `near_miss` vào chẩn đoán vòng sau thay vì chỉ nhìn điểm số.
+5. **Outer Bilevel Meta-Loop (5 Miss liên tiếp) & 4 Cache Killers (`K1`–`K4`)**:
+   - Khi dính **5 lần không `keep` liên tiếp**: dừng chỉnh hằng số, đọc `results.tsv` + 5 diff gần nhất, rút giả định sai chung vào **Tabu list**, thử ghép cặp 2 `near_miss` hoặc dùng `/fork` cho 1 bước nhảy cấu trúc, và **chỉ cập nhật `## ACTIVE STRATEGY`** ở cuối `program.md`.
+   - Tránh 4 Cache Killers: `K1` eval > 5m (giữ vòng 15–45s), `K2` sửa phần đầu prefix `program.md`, `K3` đổi `/effort` giữa phiên (khóa `high`), `K4` chạy `/compact` giữa vòng (thay bằng xoay vòng mỗi 15–20 vòng qua `HANDOFF.md` `<= 15` dòng).
+6. **Held-out Check & Blind `@verifier` Audit**:
+   - Cuối sprint (hoặc mỗi R5–15): chạy `python3 -I eval.py --cases ../heldout` (cộng Playwright `390px`/`1440px` nếu có UI), rồi gọi **Blind `@verifier`** (`agents/verifier.md`): bỏ toàn bộ giải thích của builder, chỉ đưa `git diff`, kết quả kiểm tra `.eval.sha256`, `run.log`, kết quả `../heldout/` và screenshot; mặc định **`REJECT`** trừ khi tất cả đều đạt.
 
 ---
 
@@ -211,7 +211,7 @@ Chắt lọc từ `karpathy/autoresearch` + kỷ luật **5-minute prompt cache 
 - **`P8` (Monday Weekly Automation)**:
   > Tạo `/automation` hàng tuần vào Thứ Hai 09:00: chạy `python3 evals/run_golden.py`, tóm tắt `team/failures.jsonl` tuần qua theo `@critic`, ghi đề xuất 1 thay đổi vào `team/changelog.md` chờ người duyệt (tuyệt đối không sửa `evals/` hay tự merge). Nhớ chạy Test Run 1 lần để lưu `agent_permissions`.
 - **`P9` (Autoresearch Git Ratchet Loop)**:
-  > Use `neon-eval` Autoresearch mode on isolated branch `autoresearch/<tag>`: copy `templates/autoresearch/{program.md,eval.py,results.tsv}`, ignore `results.tsv`/`run.log`/`.eval.sha256` in `.gitignore`, lock `eval.py` (`chmod 444` + `.eval.sha256`), and run up to 20 scalar optimization rounds (`HIGH`, no `/compact` mid-loop; rotate via 15-line `HANDOFF.md` at 15–20 rounds or stop at 8 consecutive discards).
+  > Use `neon-eval` Autoresearch mode on isolated branch `autoresearch/<tag>`: copy `templates/autoresearch/{program.md,eval.py,ratchet.py,results.tsv}`, ignore `results.tsv`/`run.log`/`.eval.sha256` in `.gitignore`, lock `eval.py` + `ratchet.py` (`chmod 444`) and run `--init-lock --baseline --runs 5` for the 1-sigma noise floor, run the 30s deliberate-fail smoke test (confirm exit `96` + auto-revert), and run up to 20 scalar optimization rounds (`HIGH`, `< 60s` timeout, `FAIL_TRACE` + `near_miss` trace-driven diagnosis, 5-miss Bilevel Meta-Loop updating only `## ACTIVE STRATEGY`, no `/compact` mid-loop; rotate via 15-line `HANDOFF.md` at R15–20 and finish with `../heldout/` + Blind `@verifier` audit).
 
 ### Lộ trình triển khai 7 ngày (7-Day Rollout)
 - **Ngày 1**: Chạy `P1` tạo `team/` (`lessons.md`, `harness.json` với `"stopHook": false`, `scoreboard.md`, `changelog.md`) — plugin `neon-eval` tự động bật `SessionStart` + `PostToolUse` cho repo mà không cần copy `hooks.json` (hoặc cài `.agents/hooks.json` nếu team không dùng global plugin).

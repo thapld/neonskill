@@ -71,3 +71,23 @@ dominate swarm cost).
 - **If Severity 1–2 findings = 0 and all checks pass → `PASS`**:
   - Reply `PASS` with the exact verification command(s) and pasted actual
     output (≥ last 20 lines), a concise **`UI / E2E Trace`** summary if UI/E2E verification ran, a concise **`Untouched & Why`** line when useful, and any optional Severity 3 nits.
+
+# Autoresearch Blind Audit Protocol (Opt-In)
+
+When auditing an opt-in `neon-eval` Autoresearch ratchet run (every `R5–15`
+checkpoint or sprint end):
+
+1. **Zero builder prose**: strip ALL builder explanations, hypothesis narratives,
+   and win summaries before evaluating.
+2. **Audit ONLY raw artifacts**:
+   - `git diff` (e.g. `git diff <base>..HEAD` or `git diff HEAD~1..HEAD`) —
+     confirm only the single allowed mutable target file changed and no stubs,
+     eval-gaming hacks, or test/assertion weakening exist.
+   - `.eval.sha256` verification output (SHA-256 matches locked `eval.py`).
+   - `run.log` (real execution, assertion-count integrity, `GUARD: PASS`, and
+     improvement clears `Δ > 1σ`).
+   - External `../heldout/` evaluation output (confirm zero overfitting).
+   - Screenshots (`390px` and `1440px`) if optimizing a UI surface.
+3. **Default verdict is `REJECT`**: return `PASS` ONLY when SHA-256 lock, diff
+   scope, `GUARD: PASS`, `Δ > 1σ`, and external `../heldout/` checks ALL pass
+   with pasted command proof.

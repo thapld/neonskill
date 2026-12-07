@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v2.11.2 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v2.12.0 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -83,7 +83,7 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 
 ### 2.1 Cài đặt, Cập nhật & Kiểm tra nhanh
 
-`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.11.2`), danh sách skills, agents, plugins và `updatedAt`.
+`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.12.0`), danh sách skills, agents, plugins và `updatedAt`.
 
 | Tác vụ | Lệnh `npx` (không cần clone) | Lệnh `./install.sh` (trong repo clone) |
 | :--- | :--- | :--- |
@@ -306,18 +306,23 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
   3. Bắt buộc ghi kế hoạch **Revert** trong `team/changelog.md`.
   4. Chỉ giữ `B` khi điểm golden tăng (không regression), `cost/task <= +10%`, và **có human duyệt**.
 - **Lưu ý `/automation` Thứ Hai sáng & UI Harness (`verify-<app>`):** Xem chi tiết tại [skills/neon-eval/references/harness-and-evals-guide.md](../skills/neon-eval/references/harness-and-evals-guide.md) (nhớ chạy **Test Run 1 lần** sau khi tạo `/automation` để Antigravity lưu `agent_permissions`).
-- **Chế độ opt-in Autoresearch Git Ratchet Loop (`templates/autoresearch/`):**
-  - **Dùng vs Không dùng:** Chỉ dùng khi có grader xác định chạy nhanh (`10s–45s`, timeout `< 60s`) qua `eval.py` xuất `metric: <float>` (latency, bundle size, độ chính xác parser/scraper, rubric định dạng prompt). **Không dùng** cho tính năng sản phẩm bình thường, kiến trúc, DB migration hay thẩm mỹ UI (`neon-plan` → `neon-slice` / `neon-teamwork` giữ nguyên là mặc định). Đặt `"stopHook": false`.
-  - **5 Quy tắc cốt lõi:**
-    1. **Nhánh cô lập (`autoresearch/<tag>`):** Luôn chạy trên branch/worktree con riêng (`git checkout -b autoresearch/<tag>`), không bao giờ trên `main` để `git reset --hard HEAD~1` chỉ chạm commit thí nghiệm.
-    2. **Khóa Anti-Cheat & Hidden Held-out:** Trước Round 1 khóa `chmod 444 eval.py && shasum -a 256 eval.py > .eval.sha256`; trước mỗi lần keep xác nhận `shasum -a 256 -c .eval.sha256` và `git diff --name-only HEAD~1` chỉ chạm `target.*`; giữ `5–10` case ẩn trong `../heldout/` ngoài cây repo (chỉ chấm bản thắng cuối).
-    3. **Git Ratchet + `results.tsv` untracked:** Mỗi vòng 1 giả thuyết → sửa `target.*` → `git commit -am "exp: ..."` → `> run.log 2>&1` → đọc gọn `grep "^metric:\|^secondary:" run.log` → keep nếu thắng vượt ngưỡng nhiễu hoặc `git reset --hard HEAD~1`; log mọi lượt (`commit\tmetric\tsec\tstatus\tdescription`) vào `results.tsv` (giữ `results.tsv`, `run.log`, `.eval.sha256` untracked trong `.gitignore` để reset không mất trí nhớ).
-    4. **Karpathy Simplicity Rule:** `metric` bằng nhau nhưng xóa bớt dòng = keep; code phình to/hack cho điểm nhiễu = discard.
-    5. **5-Minute Cache TTL & Xoay vòng phiên:** Giữ cố định `program.md` + `eval.py` và mức thinking (`HIGH`; bỏ qua `xhigh` trừ khi plateau). **Không `/compact` giữa chừng**; xoay vòng mỗi **15–20 vòng** bằng `HANDOFF.md` (`<= 15` dòng) sang phiên mới; hard stop khi đạt `ROUNDS` (`15–50`), **8 lần discard liên tiếp**, hoặc grader bị sửa/mở khóa.
+- **Chế độ opt-in Autoresearch Git Ratchet Loop (`templates/autoresearch/`, nâng cấp `v2.12.0`):**
+  - **Dùng vs Không dùng:** Chỉ dùng khi có grader xác định chạy nhanh (`15s–45s`, timeout `< 60s`) qua `eval.py` xuất đúng **3 dòng chuẩn máy đọc** (`METRIC: <float>`, `GUARD: PASS|FAIL`, `FAIL_TRACE: <≤240 chars>`, toàn bộ log chi tiết ghi vào `run.log`) cho các bài toán tối ưu scalar (latency, bundle size, độ chính xác parser/scraper, rubric định dạng prompt). **Không dùng** cho tính năng sản phẩm bình thường, kiến trúc, DB migration hay thẩm mỹ UI (`neon-plan` → `neon-slice` / `neon-teamwork` giữ nguyên là mặc định). Đặt `"stopHook": false`.
+  - **Pre-flight bắt buộc trước Round 1:**
+    1. **Nhánh cô lập (`autoresearch/<tag>`):** Luôn chạy trên branch/worktree con riêng (`git checkout -b autoresearch/<tag>`), thêm `results.tsv`, `run.log`, `.eval.sha256` vào `.gitignore`.
+    2. **Khóa Grader + `ratchet.py` thuần Python & 5-Seed Noise Floor (`Δ > 1σ`):** Chạy `chmod 444 eval.py ratchet.py && python3 ratchet.py --init-lock --baseline --runs 5 --target <target> --direction <lower|higher>` (macOS & Linux giống hệt nhau, không cần GNU `timeout`/`sha256sum`; dùng `--runs 7` nếu nhiễu). Mọi bản `keep` phải vượt **`Δ > 1σ`**; giữ `5–10` case ẩn trong `../heldout/` ngoài repo.
+    3. **30s Deliberate-Fail Smoke Test:** Sửa cố tình gây lỗi 1 lần → commit → chạy `python3 ratchet.py --target <target>` → xác nhận thoát mã **`96` (`GUARD FAIL`)** và tự động `git reset --hard HEAD~1` trước khi bắt đầu `/goal` hoặc headless loop (`agy -p --model gemini-4-neon-high --mode auto --output-format json "..."`).
+  - **Cổng Anti-Cheat & `near_miss` (`ratchet.py` chạy `python3 -I eval.py`):**
+    - 4 cổng cứng tự revert: **`99` (`TAMPERED`)**, **`98` (`OUT OF SCOPE`)**, **`97` (`TIMEOUT`)**, **`96` (`GUARD FAIL`)**.
+    - Phân loại ghi vào `results.tsv` (`round\tcommit\tmetric\tdelta\tsigma\tstatus\tdescription\ttrace`): **`keep`** (`Δ > 1σ` + Karpathy Simplicity Rule), **`near_miss`** (`0.4σ–1.0σ`, tự revert nhưng lưu trace để ghép cặp sau), **`discard`** (`Δ < 0.4σ`). Luôn chẩn đoán từ `FAIL_TRACE` + `near_miss`, không chỉ nhìn điểm số trơn.
+  - **Outer Bilevel Meta-Loop (5 miss liên tiếp) & 4 Cache Killers (`K1`–`K4`):**
+    - Sau **5 vòng miss liên tiếp**: dừng chỉnh hằng số, đọc `results.tsv` + 5 diff gần nhất, rút giả định sai chung vào **Tabu list**, rồi chọn ghép 2 `near_miss` hoặc `/fork` thử 1 bước nhảy kiến trúc; chỉ sửa mục **`## ACTIVE STRATEGY`** ở **cuối** `program.md`.
+    - Tránh `K1` (eval > 5m), `K2` (sửa phần đầu prefix), `K3` (đổi `/effort` giữa phiên — khóa `high`), `K4` (`/compact` giữa vòng — thay bằng xoay vòng mỗi 15–20 vòng qua `HANDOFF.md` `<= 15` dòng).
+  - **Post-sprint & Blind `@verifier` Audit:** Chạy `python3 -I eval.py --cases ../heldout` (cộng Playwright `390px`/`1440px` nếu liên quan UI), và chạy **Blind `@verifier`** (bỏ toàn bộ văn bản giải thích của builder; chỉ nạp raw `git diff`, `.eval.sha256`, `run.log`, `../heldout/`, ảnh chụp; mặc định `REJECT` trừ khi toàn bộ đều xanh).
 
 ### 4.12 `@verifier` (`agents/verifier.md`)
-- **Mục đích:** Trọng tài read-only chạy ở context mới hoàn toàn cho `/swarm` hoặc review diff worker.
-- **Quy tắc thép:** Không sửa code; đọc `AGENTS.md`, `DECISIONS.md`, `SPEC.md`; kiểm tra cả diff đã commit + chưa commit + whitelist file hygiene; **mở file test đầu tiên**; *"no path, no claim"*; tuân thủ `UI/E2E Cost Rule` (ủy quyền click-through cho worker rẻ nếu cần live `e2e mcp`); xuất `PASS` hoặc `REJECT` kèm ≥ 20 dòng cuối `<TEST_CMD>`, `UI / E2E Trace`, `Untouched & Why`, và 1 dòng `LESSON: <mechanism>` khi `REJECT`.
+- **Mục đích:** Trọng tài read-only chạy ở context mới hoàn toàn cho `/swarm`, review diff worker, hoặc **Blind Audit** cho vòng `neon-eval` Autoresearch (`v2.12.0`).
+- **Quy tắc thép:** Không sửa code; đọc `AGENTS.md`, `DECISIONS.md`, `SPEC.md`; kiểm tra cả diff đã commit + chưa commit + whitelist file hygiene; **mở file test đầu tiên**; *"no path, no claim"*; tuân thủ `UI/E2E Cost Rule` (ủy quyền click-through cho worker rẻ nếu cần live `e2e mcp`); với Autoresearch Blind Audit, loại bỏ toàn bộ prose của builder và chỉ chấm raw `git diff` + `.eval.sha256` + `run.log` + `../heldout/` + screenshots (mặc định `REJECT`); xuất `PASS` hoặc `REJECT` kèm ≥ 20 dòng cuối `<TEST_CMD>`, `UI / E2E Trace`, `Untouched & Why`, và 1 dòng `LESSON: <mechanism>` khi `REJECT`.
 
 ---
 
