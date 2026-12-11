@@ -19,6 +19,7 @@ Implement a single slice following `AGENTS.md` (or `NEON.md`) rules (recommended
      `/goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`
 2. **Implement with strict discipline**:
    - Stay strictly within owned file boundaries.
+   - **Pre-flight `Files Touched` (`Create` / `Modify` / `Delete`) check**: before editing, verify each owned path's tag in `<SPEC_PATH>` `Files Touched` (`` - `path/to/file` — Create|Modify|Delete ``) against the worktree filesystem — if a `Create` path already exists, or a `Modify` / `Delete` path does not exist, **stop and report** instead of silently overwriting or guessing.
    - **Whitelist file hygiene**: run one-off probes, repros, or debug scripts inline or in `$TMPDIR` (never inside the repo); keep new tests strictly in the repo's canonical test directory.
    - **Direct & Zero-Stub**: no `TODO`s, no placeholder stubs, no truncated code, and no guesses presented as fact (*no path, no claim*).
    - **Never loosen, skip, or delete a valid test** to make `<TEST_CMD>` pass.

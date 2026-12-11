@@ -56,7 +56,7 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 [neon-cleanup] ──▶ neon-init ──▶ [deep-research / Discovery Map (MAP.md)]
                                         │
                                         ▼
-                                    neon-plan (Scout + Adaptive Grill → SPEC.md)
+                                    neon-plan (Scout + Grill → SPEC.md + [Fresh-Eyes Audit])
                                         │
                           ┌─────────────┴─────────────┐
                           ▼                           ▼
@@ -102,6 +102,7 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.13.0`**: Chuẩn hóa **2-layer blind audit** mà vẫn giữ gọn **11 skill + 1 agent**: (1) bắt buộc gắn nhãn **`Create` / `Modify` / `Delete`** trong `Files Touched` theo định dạng `` - `path/to/file` — Create|Modify|Delete `` (path đứng đầu làm token backtick đầu tiên; chỉ dùng glob cho output sinh tự động; `Create` là output dự kiến, không phải lỗi tham chiếu thiếu) xuyên suốt `neon-plan`, `neon-slice` (pre-flight check), `neon-fix` (allowlist sync), `neon-review` và `@verifier` (file tracked bị xóa thiếu nhãn `Delete` = Severity 2); (2) bổ sung Step `5.5` tùy chọn **Fresh-Eyes Spec Audit** (`SPEC_AUDIT.md` + `skills/neon-plan/references/spec-audit.md`, mặc định BẬT cho `neon-teamwork`/`/swarm` hoặc domain rủi ro cao, tối đa 1 re-audit với 1 subagent read-only độc lập chỉ nhận worker baseline + 4 kiểm tra *Paraphrase First / Zero-Decision Rule / Codebase Grounding / Build & Test Coverage*, fallback rõ ràng nếu host thiếu subagent); và (3) hướng dẫn dùng song song tùy chọn **Google EGM** trên Claude Code / Codex trong `docs/GUIDE.md`.
 - **`v2.12.1`**: Siết kiểm tra **`Files Touched` allowlist trên mọi path đổi** (committed, staged, unstaged **và** untracked — thay vì chỉ untracked) và chạy **ĐẦU TIÊN** trong `neon-review` & `@verifier` (ưu tiên `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` khi repo có), đồng thời bổ sung bước **Allowlist sync** cuối mỗi round `neon-fix` để cập nhật `Files Touched` + 1 dòng `DECISIONS.md` (hoặc revert; dừng hỏi nếu đụng Never-Touch / Autonomy Gate).
 - **`v2.12.0`**: Nâng cấp hardening cho chế độ opt-in **Autoresearch** trong `neon-eval` & `@verifier`: bổ sung **`ratchet.py`** thuần Python 3 stdlib (chạy đồng nhất macOS + Linux không cần GNU `timeout`/`sha256sum`, cưỡng chế 4 cổng anti-cheat `99 TAMPERED` / `98 OUT OF SCOPE` / `97 TIMEOUT` / `96 GUARD FAIL` với `python3 -I` + tự `git reset --hard HEAD~1`), chuẩn 3 dòng máy đọc cho **`eval.py`** (`METRIC:` / `GUARD:` / `FAIL_TRACE: ≤240 chars`, log chi tiết vào `run.log`), trạng thái **`near_miss`** (`0.4σ–1.0σ`) trong `results.tsv`, **5-seed noise floor (`Δ > 1σ`)** + **30s deliberate-fail smoke test**, **Outer Bilevel Meta-Loop** sau 5 lần miss liên tiếp (Tabu list + ghép cặp `near_miss` hoặc `/fork`, chỉ cập nhật mục `## ACTIVE STRATEGY` cuối `program.md` tránh 4 Cache Killers `K1`–`K4`), và giao thức **Blind `@verifier` Audit** (bỏ toàn bộ lời giải thích của builder, mặc định `REJECT` nếu thiếu bất kỳ bằng chứng raw nào).
 - **`v2.11.2`**: Bổ sung 2 tinh chỉnh gọn vào `neon-plan`, `neon-teamwork` & `neon-fix`: **Early-Start Dependency Test** (*"What would break if B started before A finished?"* — chạy song song ngay khi interface chốt/files disjoint), **Freeze What Passed** (khóa read-only/`MUST NOT TOUCH` các slice/file đã `PASS` và chỉ chạy lại slice đang fail), cùng mẫu **Brief Rewrite 5 dòng** (`FAILED / EXPECTED / SAW / FENCE / DEAD ENDS`) và khóa 2-strike nếu **cùng `SAW` lặp lại 2 lần**.
@@ -143,7 +144,9 @@ neonskill/
     ├── neon-init/SKILL.md
     ├── neon-plan/
     │   ├── SKILL.md
-    │   └── references/discovery-map.md
+    │   └── references/
+    │       ├── discovery-map.md
+    │       └── spec-audit.md
     ├── neon-slice/SKILL.md
     ├── neon-teamwork/SKILL.md
     ├── neon-review/SKILL.md

@@ -1,0 +1,43 @@
+# Fresh-Eyes Spec Audit (`SPEC_AUDIT.md`) — Reference (`neon-plan` Step 5.5)
+
+*Inspired by Google's Elephant-Goldfish Model (Apache-2.0).*
+
+Pre-implementation cold-read check that catches ambiguity, hidden design gaps, and stale repo references in `<SPEC_PATH>` before workers write code.
+
+## 1. Trigger Policy
+
+- **Default ON**: when `<SPEC_PATH>` schedules `neon-teamwork` / `/swarm` parallel execution OR touches high-risk domains (`auth`, `billing`, `migrations`, `concurrency`).
+- **Opt-in**: for all other specs, run only when requested by the user so the 80–90% fast path remains single-pass.
+
+## 2. Fresh-Context Subagent Isolation & Fallback
+
+Spawn **1 read-only fresh-context subagent** (never 2 separate goldfish auditors):
+- **Allowed inputs (worker baseline ONLY)**: `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, `<SPEC_PATH>`, existing `Modify` / `Delete` paths listed in `Files Touched`, and relevant test/build configuration files.
+- **Zero planner history**: pass **no** planner conversation history, rationale, grilled Q&A transcripts, or prose summary of intent.
+- **Host-instruction boundary note**: harnesses such as Codex CLI or `agy` automatically load repository/global instruction files (`AGENTS.md`, `GEMINI.md`) into fresh subagents. This is acceptable because implementing workers receive the same baseline; the isolation boundary is **planner-conversation isolation**, not absolute zero-context.
+- **Runtime fallback**: if the host environment lacks a fresh-context subagent tool (for example, standalone Antigravity IDE chat without subagent spawning), skip the audit cleanly and report `Spec audit: NOT RUN (no fresh-context subagent)` at Step 6. **Never** run the audit inside the same planner thread and label it Fresh-Eyes.
+
+## 3. Four Audit Checks (`No chitchat`)
+
+Instruct the subagent to stay terse and evaluate only these 4 checks:
+1. **Paraphrase First**: Write 3–5 plain sentences explaining what `<SPEC_PATH>` builds and how its parts connect. If any section is too vague or contradictory to paraphrase, flag it as **Blocker**. Always surface this paraphrase to the user at Step 6 so the author can spot intent drift early.
+2. **Zero-Decision Rule**: Verify each slice's 3-part brief (`owns`, `MUST NOT TOUCH`, `DONE WHEN`) gives an implementing worker everything needed without inventing architecture, API shapes, schemas, or error-handling choices.
+3. **Codebase Grounding**: Confirm existing files, symbol names, and current behaviors referenced for `Modify` or `Delete` entries match the repository. Never flag proposed `Create` paths as missing-reference defects.
+4. **Build & Test Coverage**: Confirm `<TEST_CMD>` and any build commands actually compile, bundle, or test the modules touched by the spec.
+
+## 4. Output Format & Citation Rule
+
+Write **`<spec_dir>/SPEC_AUDIT.md`** (already inside the spec directory allowlisted by `neon-review`):
+```markdown
+# Spec Audit: <SPEC_PATH>
+## Paraphrase
+<3-5 plain sentences>
+## Findings
+1. [Blocker|Major|Minor] <issue> — Citation: <SPEC_PATH heading/quote or file:line | unverified>
+```
+Every **Blocker** or **Major** MUST carry a verifiable citation (`<SPEC_PATH>` heading/quote or `file:line`). Any claim without one must be tagged `unverified`, and the planner must verify it directly before accepting or rejecting.
+
+## 5. Planner Triage & Hard Cap
+
+- Triage each finding as: **`PROPOSE FIX`** (edit `<SPEC_PATH>`), **`CONTEST`** (supply checkable repo/spec evidence; never contest a comprehension gap without clarifying `<SPEC_PATH>`), or **`ESCALATE`** (surface architectural trade-offs to the user at Step 6).
+- **Hard cap: max 1 re-audit** after applying fixes.

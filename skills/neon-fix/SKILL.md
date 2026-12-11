@@ -32,7 +32,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended mode
    - **Hard cap**: Maximum **3 review/fix rounds**. If severity 1–2 issues remain after round 3 (or require a `<SPEC_PATH>` redesign), stop, report `what failed` + `next fix` to the user (and let the main thread/coordinator log it in `HANDOFF.md`).
 4. **Allowlist sync (every round, before Return)**: fixes often need a file the slice never listed — that drift alone can fail the next review round.
    - Run the repo's deterministic checker when present (`node scripts/check-allowlist.mjs --spec <SPEC_PATH>`); otherwise compare the union of `git diff --name-only <base>...HEAD`, `git diff --name-only`, `git diff --name-only --cached`, and `git ls-files --others --exclude-standard` against `<SPEC_PATH>` `Files Touched`.
-   - For each path a fix legitimately needed: add it to `Files Touched` under the owning slice **and** append one `DECISIONS.md` line (`- YYYY-MM-DD: Approved allowlist widening for <path> — <finding #, why>`) in the **same round**. Revert anything the fix did not need.
+   - For each path a fix legitimately needed: add it to `Files Touched` under the owning slice with its explicit `Create` / `Modify` / `Delete` tag in canonical format (`` - `path/to/file` — Create|Modify|Delete ``, keeping the path as the first backtick token) **and** append one `DECISIONS.md` line (`- YYYY-MM-DD: Approved allowlist widening for <path> — <finding #, why>`) in the **same round**. Revert anything the fix did not need.
    - If the path is a Never-Touch path or crosses an `AGENTS.md` Autonomy Gate (schema/migrations, secrets/auth/payment/DRM keys, lockfiles unless scoped), **stop and ask** instead of widening.
    - Re-run until clean.
 5. **Return**:

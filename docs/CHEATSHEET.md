@@ -1,4 +1,4 @@
-# `neonskill` v2.12.1 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.13.0 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -39,7 +39,7 @@ All Frontier/Blocked/Fog items in <MAP_PATH> are clear. Collapse <MAP_PATH> and 
 ```text
 /neon-plan <feature or refactor goal> (run Scout first, Adaptive Grill before SPEC.md, and stop for approval)
 ```
-*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`. `v2.11.2`: áp dụng **Early-Start Dependency Test** — chỉ bắt Slice B chờ Slice A nếu thiếu A sẽ gãy, không nối tiếp theo thói quen.)*
+*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`. `v2.11.2`: áp dụng **Early-Start Dependency Test** — chỉ bắt Slice B chờ Slice A nếu thiếu A sẽ gãy, không nối tiếp theo thói quen. `v2.13.0`: `Files Touched` bắt buộc gắn nhãn `` - `path/to/file` — Create|Modify|Delete `` và chạy tùy chọn Step `5.5` **Fresh-Eyes Spec Audit** (`SPEC_AUDIT.md`, mặc định BẬT cho `neon-teamwork`/`/swarm` hoặc domain rủi ro cao).)*
 
 ### 4) Thực thi 1 Slice & `/goal` (`neon-slice`)
 ```text
@@ -48,7 +48,7 @@ Use neon-slice to execute Slice <N> from <SPEC_PATH> (verify with <TEST_CMD>, ze
 ```text
 /goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.
 ```
-*(v2.11.1: Incremental Red → Green từng test; assert qua public seams/hành vi UI; cấm tautological assertions.)*
+*(v2.11.1: Incremental Red → Green từng test; assert qua public seams/hành vi UI; cấm tautological assertions. v2.13.0: Pre-flight kiểm tra nhãn `Create|Modify|Delete` trước khi sửa — `Create` đã tồn tại hoặc `Modify`/`Delete` thiếu → dừng báo lỗi.)*
 
 ### 5) Chạy Song song & Nhiều Milestone (`neon-teamwork` / `/swarm` / `/teamwork`)
 ```text
@@ -71,11 +71,11 @@ Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from t
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```
-*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2.)*
+*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến.)*
 
 ### 8) Sửa lỗi, Brief Rewrite & `/boost` (`neon-fix`)
 ```text
-Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, never loosen tests, verify with <TEST_CMD>).
+Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, never loosen tests, sync Files Touched with Create|Modify|Delete tags, verify with <TEST_CMD>).
 ```
 **Mẫu Brief Rewrite 5 dòng (trước Round 2 hoặc Round 3):**
 ```text
@@ -124,7 +124,7 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 | :--- | :--- | :--- |
 | **Vòng `fix` lặp đi lặp lại cùng một lỗi hoặc dao động giữa 2 cách sửa** | Gửi lại prompt cũ y hệt hoặc giả định thiết kế trong `<SPEC_PATH>` bị sai | 1) Áp dụng **Brief Rewrite 5 dòng** (`FAILED / EXPECTED / SAW / FENCE / DEAD ENDS`) trước Round 2/3.<br>2) Đụng **2-strike** (cùng `SAW` lặp lại 2 lần = ngừng học): dừng vá, kiểm tra lại `<SPEC_PATH>`, chạy `/boost Fix finding #<id> at <file:line>...`.<br>3) Quá **3 vòng**: dừng, chạy `neon-handoff` và quay lại `neon-plan`. |
 | **Gần chạm 512K context hoặc hết quota 5 giờ / tuần** | Thread kéo dài, paste log thô vào coordinator, hoặc bật quá nhiều wave/MCP | Chạy `/compact` *(trừ vòng `neon-eval` Autoresearch `< 5m` cache TTL: xoay vòng bằng `HANDOFF.md` 15 dòng mỗi 15–20 vòng)*; nếu vẫn đầy, chạy `neon-handoff` ở thread chính → `/clear` → nạp lại `AGENTS.md` + `DECISIONS.md` + `HANDOFF.md`. Nhớ: worker paused vì quota **không tự chạy tiếp** khi quota hồi (cần ping/đổi model). |
-| **`neon-review` / `neon-ship` báo lỗi còn file rác hoặc file ngoài allowlist** | Tạo `*probe*`, `*debug*`, `*repro*` trong repo hoặc quên dọn `REVIEW.md` / `HANDOFF.md` / `.scratch/` | Chạy script dò tạm inline (`node -e` / `python3 -c`) hoặc trong `$TMPDIR`; đối chiếu **mọi** path đổi (commit + staged + unstaged + untracked; hoặc `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` nếu repo có) với `Files Touched`, xóa file stray, và với file mà fix thật sự cần thì thêm vào `Files Touched` + lý do trong `DECISIONS.md` ngay trong round `neon-fix` đó, trước khi `git add <explicit paths>`. |
+| **`neon-review` / `neon-ship` báo lỗi còn file rác hoặc file ngoài allowlist** | Tạo `*probe*`, `*debug*`, `*repro*` trong repo hoặc quên dọn `REVIEW.md` / `HANDOFF.md` / `.scratch/` | Chạy script dò tạm inline (`node -e` / `python3 -c`) hoặc trong `$TMPDIR`; đối chiếu **mọi** path đổi (commit + staged + unstaged + untracked; hoặc `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` nếu repo có) với `Files Touched`, xóa file stray, và với file mà fix thật sự cần (kể cả file tracked bị xóa) thì thêm/cập nhật vào `Files Touched` đúng định dạng `` - `path/to/file` — Create|Modify|Delete `` + lý do trong `DECISIONS.md` ngay trong round `neon-fix` đó, trước khi `git add <explicit paths>`. |
 | **`neon-merge` chặn merge hoặc lỗi xóa worktree / nhánh** | `<main_worktree>` đang có sửa đổi bẩn chồng lấn, hoặc truyền `--delete-branch` trên worktree `main`, hoặc chưa merge hết commit | Không bao giờ `git reset --hard` hay `git branch -D`. Kiểm tra `git -C <main_worktree> status`, dùng `git merge-tree --write-tree`, verify `merge-base --is-ancestor`, rồi dọn từ `<main_worktree>` (`orca worktree rm --worktree "id:..." --delete-branch` chỉ trên nhánh feature, **không** trên `main` và không tự xóa chính worker đang chạy). |
 | **Claude Code không đọc `AGENTS.md` hoặc sợ đụng `~/.claude/skills/synced`** | Claude Code mặc định đọc `CLAUDE.md` | Tạo file `CLAUDE.md` đúng 1 dòng `@AGENTS.md`. Cài bằng `neonskill --claude` / `--target all` hoàn toàn không đụng `~/.claude/skills/synced/` hay `~/.claude/plugins/`. |
 | **Codex CLI / App chưa thấy `neon-*` hoặc lo chạm `~/.codex/skills/.system/`** | Chưa đồng bộ target `codex` hoặc phiên Codex cũ chưa reload | Chạy `npx --yes github:thapld/neonskill#main --codex` (hoặc `--target all`) và mở session Codex mới. Codex tự đọc `AGENTS.md` ở gốc repo và gọi skill bằng `$neon-plan`, `$neon-slice`, ...; `.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` và SQLite luôn được giữ nguyên. |

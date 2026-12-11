@@ -1,6 +1,6 @@
 ---
 name: neon-plan
-description: Explore the repo, run an Adaptive Grill interview to lock design decisions into DECISIONS.md, pick the right execution mode, and write SPEC.md before any implementation code (with optional Discovery Map / Fog of war mode for multi-session discovery). Use at the start of any new feature or complex task.
+description: Explore the repo, run an Adaptive Grill interview to lock design decisions into DECISIONS.md, pick the right execution mode, and write SPEC.md before any implementation code (with optional Fresh-Eyes Spec Audit and Discovery Map / Fog of war mode). Use at the start of any new feature or complex task.
 ---
 
 # Neon Plan (`Grill` → `SPEC.md`)
@@ -44,7 +44,7 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
 5. **Write `SPEC.md`** at **`docs/specs/<YYYY-MM-DD-slug>/SPEC.md`** (or **`.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`** when `AGENTS.md` / `.gitignore` keeps specs out of git — never write a single colliding `SPEC.md` at the repo root; in `CHAT MODE`, output the spec in chat) containing:
    - **Goal**: 1–2 sentences describing the exact outcome.
    - **Codebase Map (≤10 lines) & Top 3 Riskiest Files (`path:line`)**.
-   - **Files Touched**: explicit create/modify list.
+   - **Files Touched**: explicit list tagging every entry as `Create`, `Modify`, or `Delete` in canonical format `` - `path/to/file` — Create|Modify|Delete `` (keep the path as the first backtick token on the bullet so downstream allowlist parsers using regex like `` `([^`]+)` `` never break; never write `- Modify: path`; use globs ONLY for generated/derived outputs; proposed `Create` files are planned outputs, not missing-reference findings).
    - **Risks Ranked**: ordered high → low with mitigation.
    - **Test Plan & Focused Toolsets**: exact `<TEST_CMD>`, new tests to add, and explicit opt-in if live browser verification is approved (keep MCPs lean — enable `e2e` MCP only when live UI checks are needed; if designing custom/MCP tools, scope focused toolsets with lean schemas, e.g., `< 5` params per tool).
    - **What We Will NOT Do**: explicit out-of-scope boundaries.
@@ -59,8 +59,14 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
        - *After 3 review/fix rounds* (Severity 1–2 still > 0 or design assumption broken) → stop looping, run `neon-handoff` if needed, and revisit `<SPEC_PATH>` / `DECISIONS.md` with the user via `neon-plan`.
      - **Ship (when Severity 1–2 = 0)**: `Use neon-ship to filter temporary files, update docs, and open a Draft PR.`
      - **Merge & Cleanup (after `neon-ship` / PR ready)**: `Use neon-merge to merge into <base>, sync local, and clean up the worktree.`
+5.5. **Optional Fresh-Eyes Spec Audit (`SPEC_AUDIT.md`)**:
+   - **Trigger**: Default **ON** for specs using `neon-teamwork` / `/swarm` or touching high-risk domains (`auth`, `billing`, `migrations`, `concurrency`); **opt-in** for all other specs so the 80–90% fast path stays fast.
+   - Spawn **1 read-only fresh-context subagent** passing **only** the worker baseline (`AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>`, existing `Modify`/`Delete` files in `Files Touched`, and test/build config files — **zero** planner conversation history, rationale, or prose summary). If the host runtime lacks a fresh-context subagent tool, skip cleanly and record `Spec audit: NOT RUN (no fresh-context subagent)` at Step 6 (never self-audit inside the planner thread).
+   - The auditor writes **`<spec_dir>/SPEC_AUDIT.md`** evaluating 4 checks (`No chitchat`): (1) **Paraphrase First** (3–5 plain sentences; flag unparaphrasable sections as Blocker), (2) **Zero-Decision Rule** (each slice's 3-part brief `owns`, `MUST NOT TOUCH`, `DONE WHEN` requires no invented design/API/schema/error decisions), (3) **Codebase Grounding** (`Modify`/`Delete` references match the repo; proposed `Create` files are not missing-reference findings), and (4) **Build & Test Coverage** (`<TEST_CMD>` and build commands compile/bundle/test modified modules). Every Blocker/Major requires a checkable citation (`<SPEC_PATH>` heading/quote or `file:line`) or must be tagged `unverified`.
+   - Planner triages each finding as `PROPOSE FIX` (update `<SPEC_PATH>`), `CONTEST` (with checkable repo/spec evidence; never contest a comprehension gap without clarifying `<SPEC_PATH>`), or `ESCALATE` (for the user at Step 6). **Hard cap: max 1 re-audit** after fixes.
+   - Read [references/spec-audit.md](./references/spec-audit.md) for the full protocol, host-instruction boundary note, and `SPEC_AUDIT.md` template.
 6. **Stop for approval**:
-   - Present `<SPEC_PATH>` and wait for explicit user OK before writing any implementation code.
+   - Present `<SPEC_PATH>` (plus the 3–5 sentence Fresh-Eyes Paraphrase and any escalated findings, or `Spec audit: NOT RUN (no fresh-context subagent)` when skipped due to host limits) and wait for explicit user OK before writing any implementation code.
 
 ## Optional Pre-Spec Mode: Discovery Map (`Fog of war`)
 
