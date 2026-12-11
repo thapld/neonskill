@@ -134,6 +134,8 @@ test("S1-1: neon-eval plugin is strictly opt-in, preserved on update, removable,
     );
     const resTrust = runCli(["--trust-harness", projectDir], env);
     assert.equal(resTrust.status, 0, resTrust.stderr);
+    assert.match(resTrust.stdout, /fastTestCmd/);
+    assert.match(resTrust.stdout, /npm test/);
     const trustFile = env.NEON_EVAL_TRUST_FILE;
     assert.equal(fs.existsSync(trustFile), true);
     assert.equal(fs.statSync(path.dirname(trustFile)).mode & 0o777, 0o700);
@@ -345,5 +347,132 @@ test("S3-3: combining --project with a global target flag fails fast with exit 1
     const verRes = runCli(["--version"], env);
     assert.equal(verRes.status, 0);
     assert.equal(verRes.stdout.trim(), BUNDLED_VERSION);
+  });
+});
+
+test("Sev 2 #2: plain reinstall preserves neon-eval in meta.plugins so --uninstall cleans it, and --no-plugins removes managed neon-eval (CLI & install.sh)", () => {
+  for (const runner of [
+    { name: "cli", run: runCli },
+    { name: "install.sh", run: runBashInstall },
+  ]) {
+    withTempSandbox(({ homeDir, env }) => {
+      const agPlugins = path.join(homeDir, ".gemini", "config", "plugins");
+      const agSkills = path.join(homeDir, ".gemini", "config", "skills");
+      const metaPath = path.join(agSkills, ".neonskill.json");
+
+      // 1. Install with --with-eval-plugin
+      const r1 = runner.run(["--antigravity", "--with-eval-plugin"], env);
+      assert.equal(r1.status, 0, `${runner.name} opt-in: ${r1.stderr}`);
+      assert.equal(
+        fs.existsSync(path.join(agPlugins, "neon-eval", "hooks.json")),
+        true
+      );
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(metaPath, "utf8")).plugins,
+        ["neon-eval"]
+      );
+
+      // 2. Plain reinstall without --with-eval-plugin (must preserve & update neon-eval + meta.plugins)
+      const r2 = runner.run(["--global"], env);
+      assert.equal(r2.status, 0, `${runner.name} plain reinstall: ${r2.stderr}`);
+      assert.equal(
+        fs.existsSync(path.join(agPlugins, "neon-eval", "hooks.json")),
+        true,
+        `${runner.name} plain reinstall must keep neon-eval on disk`
+      );
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(metaPath, "utf8")).plugins,
+        ["neon-eval"],
+        `${runner.name} plain reinstall must preserve neon-eval in .neonskill.json plugins`
+      );
+
+      // 3. Uninstall --antigravity cleanly removes neon-eval from disk
+      const r3 = runner.run(["--uninstall", "--antigravity"], env);
+      assert.equal(r3.status, 0, `${runner.name} uninstall: ${r3.stderr}`);
+      assert.equal(
+        fs.existsSync(path.join(agPlugins, "neon-eval")),
+        false,
+        `${runner.name} uninstall must remove neon-eval from disk`
+      );
+
+      // 4. Install with --with-eval-plugin, then reinstall with --no-plugins -> removes managed neon-eval & drops from meta.plugins
+      const r4 = runner.run(["--antigravity", "--with-eval-plugin"], env);
+      assert.equal(r4.status, 0, `${runner.name} re-opt-in: ${r4.stderr}`);
+      assert.equal(
+        fs.existsSync(path.join(agPlugins, "neon-eval", "hooks.json")),
+        true
+      );
+
+      const r5Dry = runner.run(["--antigravity", "--no-plugins", "--dry-run"], env);
+      assert.equal(r5Dry.status, 0, `${runner.name} --no-plugins dry-run: ${r5Dry.stderr}`);
+      assert.equal(
+        fs.existsSync(path.join(agPlugins, "neon-eval", "hooks.json")),
+        true,
+        `${runner.name} --no-plugins --dry-run must not delete files`
+      );
+
+      const r5 = runner.run(["--antigravity", "--no-plugins"], env);
+      assert.equal(r5.status, 0, `${runner.name} --no-plugins: ${r5.stderr}`);
+      assert.equal(
+        fs.existsSync(path.join(agPlugins, "neon-eval")),
+        false,
+        `${runner.name} --no-plugins must remove managed neon-eval`
+      );
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(metaPath, "utf8")).plugins,
+        [],
+        `${runner.name} --no-plugins must clear neon-eval from meta.plugins`
+      );
+    });
+  }
+});
+
+test("Sev 3 #7: install.sh --force backs up user-owned verifier.md and --uninstall --all-detected cleans all targets", () => {
+  withTempSandbox(({ homeDir, projectDir, env }) => {
+    const claudeAgents = path.join(homeDir, ".claude", "agents");
+    const claudeSkills = path.join(homeDir, ".claude", "skills");
+    const verifierDst = path.join(claudeAgents, "verifier.md");
+    fs.mkdirSync(claudeAgents, { recursive: true });
+    fs.writeFileSync(verifierDst, "USER_SH_BACKUP_ME\n", "utf8");
+
+    // install.sh --claude --force backs up user-owned verifier.md and claims ownership
+    const resForce = runBashInstall(["--claude", "--force"], env);
+    assert.equal(resForce.status, 0, resForce.stderr);
+    const backups = fs
+      .readdirSync(claudeAgents)
+      .filter((f) => f.startsWith("verifier.md.bak-"));
+    assert.equal(backups.length, 1);
+    assert.equal(
+      fs.readFileSync(path.join(claudeAgents, backups[0]), "utf8"),
+      "USER_SH_BACKUP_ME\n"
+    );
+    assert.notEqual(fs.readFileSync(verifierDst, "utf8"), "USER_SH_BACKUP_ME\n");
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(path.join(claudeSkills, ".neonskill.json"), "utf8")).agents,
+      ["verifier.md"]
+    );
+
+    // Also install antigravity with --with-eval-plugin and project target
+    assert.equal(runBashInstall(["--antigravity", "--with-eval-plugin"], env).status, 0);
+    assert.equal(runBashInstall(["--project", projectDir, "--with-eval-plugin"], env).status, 0);
+
+    // install.sh --uninstall --all-detected (run from projectDir so project target is also detected)
+    const resUnAll = runBashInstall(["--uninstall", "--all-detected"], env, projectDir);
+    assert.equal(resUnAll.status, 0, resUnAll.stderr);
+    assert.equal(fs.existsSync(verifierDst), false);
+    assert.equal(fs.existsSync(path.join(claudeAgents, backups[0])), true);
+    assert.equal(fs.existsSync(path.join(claudeSkills, "neon-plan")), false);
+    assert.equal(
+      fs.existsSync(path.join(homeDir, ".gemini", "config", "plugins", "neon-eval")),
+      false
+    );
+    assert.equal(
+      fs.existsSync(path.join(projectDir, ".agents", "plugins", "neon-eval")),
+      false
+    );
+    assert.equal(
+      fs.existsSync(path.join(projectDir, ".agents", "skills", "neon-plan")),
+      false
+    );
   });
 });

@@ -36,8 +36,25 @@ DEFAULT_LOG_PATH = "run.log"
 DEFAULT_TARGET_PATH = os.environ.get("AUTORESEARCH_TARGET", "target.py")
 MAX_TRACE_LEN = 240
 
+# Pop per-run nonce before target.py can ever be imported so target code cannot read it.
+_NONCE = os.environ.pop("NEON_EVAL_NONCE", "").strip()
+
 # Update this explicit constant when adding/removing fixture cases in --cases.
 EXPECTED_CHECKS = 1
+
+
+def _emit_result(metric_text: str, guard_text: str, trace_text: str, exit_code: int) -> int:
+    """Emit the 3-line stdout contract (with per-run nonce if set) and exit without atexit."""
+    prefix = f"[NEON:{_NONCE}] " if _NONCE else ""
+    lines = [
+        f"{prefix}METRIC: {metric_text}",
+        f"{prefix}GUARD: {guard_text}",
+        f"{prefix}FAIL_TRACE: {compact_trace(trace_text)}",
+    ]
+    sys.stdout.write("\n".join(lines) + "\n")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(exit_code)
 
 
 def compact_trace(text: str) -> str:
@@ -147,31 +164,31 @@ def main() -> int:
     log_lines: list[str] = []
     log_path = Path(args.log)
 
-    if args.timeout <= 0 or args.timeout >= 60:
+    if not (0 < args.timeout < 60):
         msg = "invalid --timeout: must be in (0, 60) seconds"
         log_path.write_text(msg + "\n", encoding="utf-8")
-        print("METRIC: nan")
-        print("GUARD: FAIL")
-        print(f"FAIL_TRACE: {compact_trace(msg)}")
-        return 2
+        return _emit_result("nan", "FAIL", msg, 2)
 
     cases_path = Path(args.cases) if args.cases else None
     try:
         metric, passed, trace = evaluate(cases_path, args.timeout, log_lines)
+    except SystemExit as exc:
+        log_lines.append(f"[exception] SystemExit: {exc}")
+        log_path.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+        return _emit_result("nan", "FAIL", f"target called sys.exit({exc.code})", 1)
     except Exception as exc:
         log_lines.append(f"[exception] {type(exc).__name__}: {exc}")
         log_path.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
-        print("METRIC: nan")
-        print("GUARD: FAIL")
-        print(f"FAIL_TRACE: {compact_trace(f'{type(exc).__name__}: {exc}')}")
-        return 1
+        return _emit_result("nan", "FAIL", f"{type(exc).__name__}: {exc}", 1)
 
     log_path.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     metric_text = f"{metric:.6f}" if passed else "nan"
-    print(f"METRIC: {metric_text}")
-    print(f"GUARD: {'PASS' if passed else 'FAIL'}")
-    print(f"FAIL_TRACE: {compact_trace(trace)}")
-    return 0 if passed else 1
+    return _emit_result(
+        metric_text,
+        "PASS" if passed else "FAIL",
+        trace,
+        0 if passed else 1,
+    )
 
 
 if __name__ == "__main__":

@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 MAX_LESSON_LINES = 25
 MAX_CHARS = 2400
+FENCE_TAG_RE = re.compile(r"<\s*(/?)\s*(untrusted_project_lessons\b[^>]*)>", re.IGNORECASE)
 
 
 def resolve_workspace(payload: dict) -> Path | None:
@@ -63,6 +65,11 @@ def is_neon_eval_enabled(workspace: Path) -> bool:
     return isinstance(data, dict) and data.get("neonEval") is True
 
 
+def escape_fence_tags(text: str) -> str:
+    """Neutralize untrusted_project_lessons tags inside repo lessons to prevent delimiter breakout."""
+    return FENCE_TAG_RE.sub(r"&lt;\1\2&gt;", text)
+
+
 def extract_lessons(lessons_path: Path) -> str:
     """Return active bullet lines from team/lessons.md, bounded for prompt cache."""
     if lessons_path.is_symlink() or not lessons_path.is_file():
@@ -78,7 +85,7 @@ def extract_lessons(lessons_path: Path) -> str:
             break
     if not lines:
         return ""
-    text = "\n".join(lines)
+    text = escape_fence_tags("\n".join(lines))
     if len(text) > MAX_CHARS:
         text = text[: MAX_CHARS - 3].rstrip() + "..."
     return text

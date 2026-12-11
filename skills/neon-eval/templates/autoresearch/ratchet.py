@@ -28,6 +28,7 @@ import hashlib
 import hmac
 import math
 import os
+import secrets
 import statistics
 import subprocess
 import sys
@@ -390,18 +391,32 @@ def check_diff_scope(target_arg: str, cwd: Path, repo_root: Path) -> tuple[bool,
     return True, allowed
 
 
-def parse_eval_stdout(stdout: str) -> tuple[float | None, str | None, str]:
-    """Parse 3-line contract: METRIC:, GUARD:, FAIL_TRACE:."""
+def parse_eval_stdout(
+    stdout: str,
+    nonce: str = "",
+    require_nonce: bool = False,
+) -> tuple[float | None, str | None, str]:
+    """Parse 3-line contract: METRIC:, GUARD:, FAIL_TRACE:, defending against stdout spoofing."""
     metric_val: float | None = None
     guard_val: str | None = None
     fail_trace = ""
+    metric_count = 0
+    guard_count = 0
 
-    for raw_line in stdout.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
+    all_lines = [raw.strip() for raw in stdout.splitlines() if raw.strip()]
+    lines_to_parse = all_lines
+    if nonce:
+        prefix = f"[NEON:{nonce}] "
+        nonced_lines = [ln[len(prefix):].strip() for ln in all_lines if ln.startswith(prefix)]
+        if nonced_lines:
+            lines_to_parse = nonced_lines
+        elif require_nonce:
+            return None, "FAIL", "missing nonced evaluator output"
+
+    for line in lines_to_parse:
         upper = line.upper()
         if upper.startswith("METRIC:"):
+            metric_count += 1
             raw_num = line.split(":", 1)[1].strip()
             try:
                 parsed = float(raw_num)
@@ -412,11 +427,27 @@ def parse_eval_stdout(stdout: str) -> tuple[float | None, str | None, str]:
             except ValueError:
                 metric_val = None
         elif upper.startswith("GUARD:"):
+            guard_count += 1
             guard_val = line.split(":", 1)[1].strip().upper()
         elif upper.startswith("FAIL_TRACE:"):
             fail_trace = sanitize_tsv(line.split(":", 1)[1].strip())
 
+    if metric_count > 1 or guard_count > 1:
+        return (
+            None,
+            "FAIL",
+            f"duplicate METRIC ({metric_count}) or GUARD ({guard_count}) lines rejected",
+        )
+
     return metric_val, guard_val, fail_trace
+
+
+def eval_supports_nonce(eval_path: Path) -> bool:
+    """Return True when eval_path implements the NEON_EVAL_NONCE contract."""
+    try:
+        return "NEON_EVAL_NONCE" in eval_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
 
 
 def run_eval_isolated(
@@ -430,11 +461,15 @@ def run_eval_isolated(
     Returns (status_code_name, metric_or_none, trace).
     status_code_name is one of: "ok", "timeout", "guard_fail".
     """
+    nonce = secrets.token_hex(16)
+    require_nonce = eval_supports_nonce(eval_path)
+    eval_env = {**os.environ, "NEON_EVAL_NONCE": nonce}
     cmd = [sys.executable, "-I", "-B", str(eval_path.resolve()), *eval_args]
     try:
         proc = subprocess.run(
             cmd,
             cwd=str(cwd),
+            env=eval_env,
             capture_output=True,
             text=True,
             timeout=timeout_s,
@@ -443,7 +478,11 @@ def run_eval_isolated(
     except subprocess.TimeoutExpired:
         return "timeout", None, f"eval exceeded {timeout_s:g}s timeout"
 
-    metric_val, guard_val, fail_trace = parse_eval_stdout(proc.stdout)
+    metric_val, guard_val, fail_trace = parse_eval_stdout(
+        proc.stdout,
+        nonce=nonce,
+        require_nonce=require_nonce,
+    )
 
     if proc.returncode != 0:
         reason = fail_trace or sanitize_tsv(proc.stderr or proc.stdout) or f"exit code {proc.returncode}"

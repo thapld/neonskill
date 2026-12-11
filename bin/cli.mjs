@@ -302,9 +302,11 @@ function runTrustHarness(repoDirInput, dryRun) {
     console.error(`Error: missing or symlinked harness file: ${harnessPath}`);
     process.exit(1);
   }
+  let rawBuf;
   let parsed;
   try {
-    parsed = JSON.parse(fs.readFileSync(harnessPath, "utf8"));
+    rawBuf = fs.readFileSync(harnessPath);
+    parsed = JSON.parse(rawBuf.toString("utf8"));
   } catch (err) {
     console.error(
       `Error: invalid JSON in ${harnessPath}: ${err instanceof Error ? err.message : String(err)}`
@@ -316,10 +318,9 @@ function runTrustHarness(repoDirInput, dryRun) {
     process.exit(1);
   }
 
-  const digest = crypto
-    .createHash("sha256")
-    .update(fs.readFileSync(harnessPath))
-    .digest("hex");
+  const fastCmd =
+    typeof parsed.fastTestCmd === "string" ? parsed.fastTestCmd.trim() : "";
+  const digest = crypto.createHash("sha256").update(rawBuf).digest("hex");
   const trustFile = getTrustFilePath();
   if (isSymlinkPath(trustFile)) {
     console.error(`Error: refusing to write symlinked trust file: ${trustFile}`);
@@ -328,7 +329,7 @@ function runTrustHarness(repoDirInput, dryRun) {
 
   if (dryRun) {
     console.log(
-      `[dry-run] Would trust ${harnessPath} (sha256=${digest}) -> ${trustFile}`
+      `[dry-run] Would trust ${harnessPath} (sha256=${digest}, fastTestCmd=${JSON.stringify(fastCmd)}) -> ${trustFile}`
     );
     return;
   }
@@ -359,7 +360,9 @@ function runTrustHarness(repoDirInput, dryRun) {
     mode: 0o600,
   });
   fs.chmodSync(trustFile, 0o600);
-  console.log(`Trusted ${harnessPath} (sha256=${digest}) -> ${trustFile}`);
+  console.log(
+    `Trusted ${harnessPath} (sha256=${digest}, fastTestCmd=${JSON.stringify(fastCmd)}) -> ${trustFile}`
+  );
 }
 
 function getUninstallSkills(skillsDir, selectedSkills, onlyList) {
@@ -1190,10 +1193,7 @@ async function main() {
         const selectedPlugins = availablePlugins.filter((name) => {
           if (withoutEvalPlugin && name === "neon-eval") return false;
           if (name === "neon-eval") {
-            return (
-              withEvalPlugin ||
-              (action === "update" && prevManagedPlugins.includes("neon-eval"))
-            );
+            return withEvalPlugin || prevManagedPlugins.includes("neon-eval");
           }
           return true;
         });
@@ -1263,7 +1263,26 @@ async function main() {
           }
         }
       } else if (pluginsDir) {
+        const removeEvalOnOptOut =
+          !onlyList &&
+          (skipPlugins || withoutEvalPlugin) &&
+          prevManagedPlugins.includes("neon-eval");
+        if (removeEvalOnOptOut) {
+          const dst = path.join(pluginsDir, "neon-eval");
+          const flagLabel = withoutEvalPlugin
+            ? "--without-eval-plugin"
+            : "--no-plugins";
+          if (isInsideDir(pluginsDir, dst) && pathExists(dst)) {
+            if (dryRun) {
+              console.log(`  would remove neon-eval (${flagLabel}) -> ${dst}`);
+            } else {
+              fs.rmSync(dst, { recursive: true, force: true });
+              console.log(`  removed neon-eval (${flagLabel}) -> ${dst}`);
+            }
+          }
+        }
         for (const name of prevManagedPlugins) {
+          if (removeEvalOnOptOut && name === "neon-eval") continue;
           if (
             isSafeManagedPluginName(name) &&
             pathExists(path.join(pluginsDir, name))

@@ -84,26 +84,29 @@ def resolve_workspace(payload: dict) -> Path | None:
     return here
 
 
-def load_harness_config(workspace: Path) -> dict:
-    """Read <workspace>/team/harness.json safely, returning {} if missing/invalid."""
+def read_harness_bytes_and_config(workspace: Path) -> tuple[bytes | None, str | None, dict]:
+    """Read <workspace>/team/harness.json bytes once, compute SHA-256, and parse JSON."""
     harness_path = workspace / "team" / "harness.json"
     if harness_path.is_symlink() or not harness_path.is_file():
-        return {}
+        return None, None, {}
     try:
-        data = json.loads(harness_path.read_text(encoding="utf-8", errors="replace"))
-        return data if isinstance(data, dict) else {}
+        raw_bytes = harness_path.read_bytes()
+        digest = hashlib.sha256(raw_bytes).hexdigest().lower()
+        data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+        return raw_bytes, digest, data if isinstance(data, dict) else {}
     except Exception:
-        return {}
+        return None, None, {}
+
+
+def load_harness_config(workspace: Path) -> dict:
+    """Read <workspace>/team/harness.json safely, returning {} if missing/invalid."""
+    _, _, data = read_harness_bytes_and_config(workspace)
+    return data
 
 
 def compute_harness_sha256(workspace: Path) -> str | None:
-    harness_path = workspace / "team" / "harness.json"
-    if harness_path.is_symlink() or not harness_path.is_file():
-        return None
-    try:
-        return hashlib.sha256(harness_path.read_bytes()).hexdigest().lower()
-    except OSError:
-        return None
+    _, digest, _ = read_harness_bytes_and_config(workspace)
+    return digest
 
 
 def trust_repo_harness(repo_dir: Path) -> tuple[bool, str]:
@@ -113,15 +116,19 @@ def trust_repo_harness(repo_dir: Path) -> tuple[bool, str]:
     if harness_path.is_symlink() or not harness_path.is_file():
         return False, f"Error: missing or symlinked harness file: {harness_path}"
     try:
-        parsed = json.loads(harness_path.read_text(encoding="utf-8", errors="replace"))
+        raw_bytes = harness_path.read_bytes()
+    except OSError as exc:
+        return False, f"Error: unable to read {harness_path}: {exc}"
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8", errors="replace"))
     except Exception as exc:
         return False, f"Error: invalid JSON in {harness_path}: {exc}"
     if not isinstance(parsed, dict):
         return False, f"Error: {harness_path} must contain a JSON object"
 
-    digest = compute_harness_sha256(resolved_repo)
-    if not digest:
-        return False, f"Error: unable to hash {harness_path}"
+    digest = hashlib.sha256(raw_bytes).hexdigest().lower()
+    raw_cmd = parsed.get("fastTestCmd")
+    fast_cmd = raw_cmd.strip() if isinstance(raw_cmd, str) else ""
 
     trust_file = get_trust_file()
     if trust_file.is_symlink():
@@ -148,13 +155,13 @@ def trust_repo_harness(repo_dir: Path) -> tuple[bool, str]:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(data, indent=2) + "\n")
     os.chmod(trust_file, 0o600)
-    return True, f"Trusted {harness_path} (sha256={digest}) -> {trust_file}"
+    return True, f"Trusted {harness_path} (sha256={digest}, fastTestCmd={json.dumps(fast_cmd)}) -> {trust_file}"
 
 
-def is_harness_trusted(workspace: Path) -> tuple[bool, str]:
+def is_harness_trusted(workspace: Path, actual_digest: str | None = None) -> tuple[bool, str]:
     """Verify <workspace>/team/harness.json SHA-256 against the user trust store."""
     resolved_repo = workspace.resolve()
-    actual = compute_harness_sha256(resolved_repo)
+    actual = actual_digest or compute_harness_sha256(resolved_repo)
     if not actual:
         return False, "missing or unreadable team/harness.json"
 
@@ -323,12 +330,12 @@ def main() -> int:
         print("{}")
         return 0
 
-    harness = load_harness_config(workspace)
+    _, harness_digest, harness = read_harness_bytes_and_config(workspace)
     if harness.get("neonEval") is not True or harness.get("stopHook") is not True:
         print("{}")
         return 0
 
-    trusted, trust_reason = is_harness_trusted(workspace)
+    trusted, trust_reason = is_harness_trusted(workspace, actual_digest=harness_digest)
     if not trusted:
         print(
             f"[neon-eval] Stop guard skipped untrusted harness in {workspace}: {trust_reason}",

@@ -1206,7 +1206,7 @@ for idx in "${!SKILL_DESTS[@]}"; do
           if [[ "$WITHOUT_EVAL_PLUGIN" -eq 1 ]]; then
             continue
           fi
-          if [[ "$WITH_EVAL_PLUGIN" -eq 1 ]] || [[ "$ACTION" == "update" && "$(array_contains "neon-eval" "${PREV_PLUGINS[@]+"${PREV_PLUGINS[@]}"}" && echo 1 || echo 0)" -eq 1 ]]; then
+          if [[ "$WITH_EVAL_PLUGIN" -eq 1 ]] || array_contains "neon-eval" "${PREV_PLUGINS[@]+"${PREV_PLUGINS[@]}"}"; then
             SELECTED_PLUGINS+=("$name")
           fi
         else
@@ -1274,7 +1274,27 @@ for idx in "${!SKILL_DESTS[@]}"; do
         done
       fi
     elif [[ -n "$PLUGIN_DEST" ]]; then
+      remove_eval_on_opt_out=0
+      if [[ "$HAS_ONLY" -eq 0 && ( "$NO_PLUGINS" -eq 1 || "$WITHOUT_EVAL_PLUGIN" -eq 1 ) ]] && array_contains "neon-eval" "${PREV_PLUGINS[@]+"${PREV_PLUGINS[@]}"}"; then
+        remove_eval_on_opt_out=1
+        dst="$PLUGIN_DEST/neon-eval"
+        flag_label="--no-plugins"
+        if [[ "$WITHOUT_EVAL_PLUGIN" -eq 1 ]]; then
+          flag_label="--without-eval-plugin"
+        fi
+        if [[ -e "$dst" || -L "$dst" ]]; then
+          if [[ "$DRY_RUN" -eq 1 ]]; then
+            echo "  would remove neon-eval ($flag_label) -> $dst"
+          else
+            rm -rf "$dst"
+            echo "  removed neon-eval ($flag_label) -> $dst"
+          fi
+        fi
+      fi
       for name in "${PREV_PLUGINS[@]+"${PREV_PLUGINS[@]}"}"; do
+        if [[ "$remove_eval_on_opt_out" -eq 1 && "$name" == "neon-eval" ]]; then
+          continue
+        fi
         is_safe_managed_plugin_name "$name" || continue
         if [[ -e "$PLUGIN_DEST/$name" || -L "$PLUGIN_DEST/$name" ]]; then
           NEXT_MANAGED_PLUGINS+=("$name")

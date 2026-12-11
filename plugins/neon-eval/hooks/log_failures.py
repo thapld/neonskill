@@ -23,9 +23,13 @@ SECRET_RE = re.compile(
     r"|ASIA[0-9A-Z]{16}"
     r"|xox[baprs]-[0-9A-Za-z\-]{10,}"
     r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
-    r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+    r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*"
     r"|Bearer\s+[0-9A-Za-z._\-+/=]+"
-    r"|(?i:(?:password|passwd|pwd|secret|api_key|apikey|access_token)\s*[:=]\s*['\"]?[^\s'\",;]+)"
+    r"|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
+    r"|(?i:\"(?:password|passwd|pwd|secret|token|api_key|apikey|access_token|aws_secret_access_key)\"\s*:\s*\"(?:\\.|[^\"\\])*\")"
+    r"|(?i:'(?:password|passwd|pwd|secret|token|api_key|apikey|access_token|aws_secret_access_key)'\s*:\s*'(?:\\.|[^'\\])*')"
+    r"|(?i:--(?:password|passwd|pwd|secret|token|api[-_]key|apikey|access[-_]token)(?:=|\s+)\S+)"
+    r"|(?i:(?:aws_secret_access_key|password|passwd|pwd|secret|token|api_key|apikey|access_token)\s*[:=]\s*['\"]?[^\s'\",;]+)"
     r")"
 )
 

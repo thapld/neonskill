@@ -10,10 +10,53 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import shlex
 import subprocess
 import time
 from pathlib import Path
+
+try:
+    _env_timeout = float(os.environ.get("NEON_GOLDEN_TIMEOUT_S", "60"))
+    DEFAULT_TIMEOUT_S: float = _env_timeout if (_env_timeout > 0 and math.isfinite(_env_timeout)) else 60.0
+except ValueError:
+    DEFAULT_TIMEOUT_S = 60.0
+
+
+def parse_nonneg_int(val: object, field_name: str) -> tuple[int, str | None]:
+    """Parse a non-negative integer cleanly without raising ValueError/TypeError."""
+    if val is None or val == "":
+        return 0, None
+    if isinstance(val, bool):
+        return 0, f"invalid {field_name}: {val!r}"
+    if isinstance(val, int):
+        return (val, None) if val >= 0 else (0, f"invalid {field_name}: {val!r}")
+    if isinstance(val, str):
+        stripped = val.strip()
+        if not stripped:
+            return 0, None
+        try:
+            parsed = int(stripped)
+            return (parsed, None) if parsed >= 0 else (0, f"invalid {field_name}: {val!r}")
+        except ValueError:
+            return 0, f"invalid {field_name}: {val!r}"
+    return 0, f"invalid {field_name}: {val!r}"
+
+
+def parse_nonneg_float(val: object, field_name: str) -> tuple[float, str | None]:
+    """Parse a finite non-negative float cleanly without raising ValueError/TypeError."""
+    if val is None or val == "":
+        return 0.0, None
+    if isinstance(val, bool):
+        return 0.0, f"invalid {field_name}: {val!r}"
+    try:
+        parsed = float(val)  # type: ignore[arg-type]
+    except (ValueError, TypeError):
+        return 0.0, f"invalid {field_name}: {val!r}"
+    if not math.isfinite(parsed) or parsed < 0.0:
+        return 0.0, f"invalid {field_name}: {val!r}"
+    return parsed, None
 
 
 def parse_frontmatter(path: Path) -> dict[str, str]:
@@ -56,15 +99,21 @@ def load_trajectories(trajectory_path: Path | None) -> dict[str, dict]:
     return records
 
 
-def run_case(path: Path, dry_run: bool, trajectories: dict[str, dict]) -> dict:
+def run_case(
+    path: Path,
+    dry_run: bool,
+    trajectories: dict[str, dict],
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+) -> dict:
     meta = parse_frontmatter(path)
     case_id = meta.get("id") or path.stem
     check_cmd = meta.get("check_cmd", "").strip()
-    max_steps = int(meta.get("max_trajectory_steps", "0") or "0")
+    max_steps, max_err = parse_nonneg_int(meta.get("max_trajectory_steps", "0"), "max_trajectory_steps")
 
     traj = trajectories.get(case_id) or trajectories.get(path.stem)
-    steps = int((traj or {}).get("steps", 0) or 0)
-    cost = float((traj or {}).get("cost", 0.0) or 0.0)
+    steps, steps_err = parse_nonneg_int((traj or {}).get("steps", 0), "trajectory steps")
+    cost, cost_err = parse_nonneg_float((traj or {}).get("cost", 0.0), "trajectory cost")
+    parse_errors = [err for err in (max_err, steps_err, cost_err) if err]
 
     if dry_run or not check_cmd:
         return {
@@ -76,6 +125,18 @@ def run_case(path: Path, dry_run: bool, trajectories: dict[str, dict]) -> dict:
             "cost": cost,
             "duration_s": 0.0,
             "note": "dry-run" if dry_run else "no check_cmd",
+        }
+
+    if parse_errors:
+        return {
+            "id": case_id,
+            "file": str(path),
+            "passed": False,
+            "skipped": False,
+            "steps": steps,
+            "cost": cost,
+            "duration_s": 0.0,
+            "note": "; ".join(parse_errors),
         }
 
     started = time.monotonic()
@@ -96,7 +157,7 @@ def run_case(path: Path, dry_run: bool, trajectories: dict[str, dict]) -> dict:
             cmd,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=timeout_s,
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -109,7 +170,7 @@ def run_case(path: Path, dry_run: bool, trajectories: dict[str, dict]) -> dict:
             "steps": steps,
             "cost": cost,
             "duration_s": elapsed,
-            "note": "timeout after 60s",
+            "note": f"timeout after {timeout_s:g}s",
         }
     except (OSError, ValueError) as exc:
         elapsed = round(time.monotonic() - started, 3)
@@ -159,9 +220,19 @@ def main() -> int:
         help="Output/report label for this run (e.g., A for baseline, B for candidate)",
     )
     parser.add_argument("--trajectories", default="", help="Optional JSONL trajectory metrics")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT_S,
+        help="Per-case command timeout in seconds (default: 60)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Parse cases without executing commands")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args()
+
+    if args.timeout <= 0 or not math.isfinite(args.timeout):
+        print("Error: --timeout must be a finite number > 0.")
+        return 2
 
     cases_dir = Path(args.cases)
     if not cases_dir.is_dir():
@@ -174,7 +245,7 @@ def main() -> int:
         return 1
 
     trajectories = load_trajectories(Path(args.trajectories) if args.trajectories else None)
-    results = [run_case(f, args.dry_run, trajectories) for f in files]
+    results = [run_case(f, args.dry_run, trajectories, timeout_s=args.timeout) for f in files]
 
     passed_count = sum(1 for r in results if r["passed"])
     skipped_count = sum(1 for r in results if r["skipped"])
