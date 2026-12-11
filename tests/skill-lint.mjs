@@ -135,9 +135,13 @@ function checkShellAndPythonSyntax() {
   const pyCacheTmp = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-pycache-"));
   let pyRes;
   try {
-    pyRes = spawnSync("python3", ["-m", "py_compile", ...pyFiles], {
+    pyRes = spawnSync("python3", ["-B", "-m", "py_compile", ...pyFiles], {
       encoding: "utf8",
-      env: { ...process.env, PYTHONPYCACHEPREFIX: pyCacheTmp },
+      env: {
+        ...process.env,
+        PYTHONPYCACHEPREFIX: pyCacheTmp,
+        PYTHONDONTWRITEBYTECODE: "1",
+      },
     });
   } finally {
     fs.rmSync(pyCacheTmp, { recursive: true, force: true });
@@ -150,7 +154,66 @@ function checkShellAndPythonSyntax() {
   console.log(`OK: Verified shell syntax and py_compile across ${pyFiles.length} Python files.`);
 }
 
+function findBytecodeArtifacts(dir, found = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git" || entry.name === "node_modules") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "__pycache__") {
+        found.push(path.relative(ROOT_DIR, full));
+      } else {
+        findBytecodeArtifacts(full, found);
+      }
+    } else if (entry.name.endsWith(".pyc")) {
+      found.push(path.relative(ROOT_DIR, full));
+    }
+  }
+  return found;
+}
+
+function checkBytecodeAndPackHygiene() {
+  const gitignorePath = path.join(ROOT_DIR, ".gitignore");
+  assert.equal(fs.existsSync(gitignorePath), true, "Missing root .gitignore file");
+  const gitignoreLines = fs
+    .readFileSync(gitignorePath, "utf8")
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+  assert.ok(
+    gitignoreLines.includes("__pycache__/"),
+    ".gitignore must explicitly list __pycache__/"
+  );
+  assert.ok(
+    gitignoreLines.includes("*.pyc"),
+    ".gitignore must explicitly list *.pyc"
+  );
+
+  const artifacts = findBytecodeArtifacts(ROOT_DIR);
+  assert.deepEqual(
+    artifacts,
+    [],
+    `Found Python bytecode artifacts in worktree:\n${artifacts.join("\n")}`
+  );
+
+  const packRes = spawnSync("npm", ["pack", "--dry-run"], {
+    cwd: ROOT_DIR,
+    encoding: "utf8",
+  });
+  assert.equal(
+    packRes.status,
+    0,
+    `npm pack --dry-run failed:\n${packRes.stderr || packRes.stdout}`
+  );
+  const packOutput = `${packRes.stdout || ""}\n${packRes.stderr || ""}`;
+  assert.doesNotMatch(
+    packOutput,
+    /__pycache__|\.pyc\b/,
+    `npm pack --dry-run output contains Python bytecode entries:\n${packOutput}`
+  );
+  console.log("OK: Verified .gitignore bytecode rules, clean worktree, and clean npm pack --dry-run.");
+}
+
 checkSkills();
 checkVerifierAndLicense();
 checkMarkdownLinks();
 checkShellAndPythonSyntax();
+checkBytecodeAndPackHygiene();

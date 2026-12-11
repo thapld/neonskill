@@ -7,7 +7,7 @@
     "neonskill": "./bin/cli.mjs"
   },
   "scripts": {
-    "test": "node --test tests/cli.test.mjs && node tests/skill-lint.mjs && python3 -m unittest discover -s tests -p 'test_*.py'"
+    "test": "node --test tests/cli.test.mjs && node tests/skill-lint.mjs && python3 -B -m unittest discover -s tests -p \"test_*.py\""
   },
   "files": [
     "bin",

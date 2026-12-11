@@ -15,6 +15,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PLUGIN_HOOKS_DIR = ROOT_DIR / "plugins" / "neon-eval" / "hooks"
 PLUGIN_ROOT = ROOT_DIR / "plugins" / "neon-eval"
