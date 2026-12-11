@@ -25,8 +25,9 @@ Integrity rules:
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -36,11 +37,64 @@ DEFAULT_LOG_PATH = "run.log"
 DEFAULT_TARGET_PATH = os.environ.get("AUTORESEARCH_TARGET", "target.py")
 MAX_TRACE_LEN = 240
 
-# Pop per-run nonce before target.py can ever be imported so target code cannot read it.
+# Pop per-run nonce before any helper runs and never pass it to the target subprocess.
 _NONCE = os.environ.pop("NEON_EVAL_NONCE", "").strip()
 
 # Update this explicit constant when adding/removing fixture cases in --cases.
 EXPECTED_CHECKS = 1
+
+_CHILD_RUNNER_CODE = """
+import importlib.util
+import inspect
+import json
+import os
+import sys
+
+# Redirect fd 1 and sys.stdout to stderr so target prints/fd writes cannot forge JSON stdout.
+_real_fd = os.dup(1)
+os.dup2(2, 1)
+_real_stdout = os.fdopen(_real_fd, "w", encoding="utf-8")
+sys.stdout = sys.stderr
+
+target_path = sys.argv[1]
+raw_in = sys.stdin.read()
+meta = json.loads(raw_in) if raw_in.strip() else {}
+case_path = meta.get("case_path")
+
+ok = True
+reason = "ok"
+try:
+    spec = importlib.util.spec_from_file_location("target", target_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load {target_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    validate_fn = getattr(module, "validate", None)
+    if callable(validate_fn):
+        params = inspect.signature(validate_fn).parameters
+        positional = [
+            p
+            for p in params.values()
+            if p.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                inspect.Parameter.VAR_POSITIONAL,
+            )
+        ]
+        res = validate_fn(case_path) if (case_path is not None and positional) else validate_fn()
+        if res is False:
+            ok = False
+            reason = "target.validate() returned False"
+except BaseException as exc:
+    ok = False
+    reason = f"{type(exc).__name__}: {exc}"
+
+_real_stdout.write(json.dumps({"ok": bool(ok), "reason": str(reason)}) + "\\n")
+_real_stdout.flush()
+sys.stderr.flush()
+os._exit(0 if ok else 1)
+"""
 
 
 def _emit_result(metric_text: str, guard_text: str, trace_text: str, exit_code: int) -> int:
@@ -65,26 +119,57 @@ def compact_trace(text: str) -> str:
     return cleaned or "none"
 
 
-def load_local_module(module_name: str, file_path: Path):
-    """Load a local Python module safely under `python3 -I` (isolated mode).
-
-    Because `-I` omits CWD and script directory from `sys.path`, use
-    `importlib.util.spec_from_file_location` (or a subprocess) rather than a
-    bare `import target`.
-    """
-    spec = importlib.util.spec_from_file_location(module_name, str(file_path))
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Unable to load {file_path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def resolve_target_path() -> Path:
     candidate = Path(DEFAULT_TARGET_PATH)
     if candidate.is_file():
         return candidate
     return Path(__file__).resolve().parent / DEFAULT_TARGET_PATH
+
+
+def run_target_isolated(
+    target_path: Path,
+    case_path: Path | None,
+    timeout_s: float,
+) -> tuple[bool, str]:
+    """Execute target.py in an isolated child subprocess without NEON_EVAL_NONCE."""
+    if timeout_s <= 0:
+        return False, "budget exceeded before running target"
+
+    child_env = {k: v for k, v in os.environ.items() if k != "NEON_EVAL_NONCE"}
+    payload = json.dumps({"case_path": str(case_path) if case_path is not None else None})
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", _CHILD_RUNNER_CODE, str(target_path.resolve())],
+            input=payload,
+            env=child_env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"target timed out after {timeout_s:.2f}s"
+
+    raw_out = proc.stdout.strip()
+    parsed: dict | None = None
+    if raw_out:
+        lines = [ln.strip() for ln in raw_out.splitlines() if ln.strip()]
+        if len(lines) == 1:
+            try:
+                candidate = json.loads(lines[0])
+                if isinstance(candidate, dict):
+                    parsed = candidate
+            except json.JSONDecodeError:
+                parsed = None
+
+    if parsed is None:
+        return False, f"target exited without valid JSON result (rc={proc.returncode})"
+
+    if proc.returncode != 0 or parsed.get("ok") is not True:
+        reason = str(parsed.get("reason") or f"target failed (rc={proc.returncode})")
+        return False, reason
+
+    return True, str(parsed.get("reason") or "ok")
 
 
 def evaluate(
@@ -94,8 +179,8 @@ def evaluate(
 ) -> tuple[float, bool, str]:
     """Compute a deterministic scalar metric, guard status, and compact trace.
 
-    Loads `target.py` via `load_local_module` so syntax/runtime breakages in the
-    target immediately fail the guard, and verifies `ran_checks == EXPECTED_CHECKS`.
+    Executes `target.py` inside a separate isolated subprocess (`python3 -I`)
+    with `NEON_EVAL_NONCE` stripped from env, and verifies `ran_checks == EXPECTED_CHECKS`.
     """
     started = time.monotonic()
 
@@ -103,23 +188,30 @@ def evaluate(
     if not target_path.is_file():
         return float("nan"), False, f"target not found: {target_path}"
 
-    target_mod = load_local_module("target", target_path)
     failures: list[str] = []
-    validate_fn = getattr(target_mod, "validate", None)
-    if callable(validate_fn) and validate_fn() is False:
-        failures.append("target.validate() returned False")
-
     ran_checks = 0
     if cases_dir is not None:
         if not cases_dir.is_dir():
             return float("nan"), False, f"cases directory not found: {cases_dir}"
         cases = sorted(p for p in cases_dir.glob("*") if p.is_file())
         for case_path in cases:
+            remaining = timeout_s - (time.monotonic() - started)
+            ok, detail = run_target_isolated(target_path, case_path, remaining)
             ran_checks += 1
-            log_lines.append(f"[case] {case_path.name}: ok")
+            if ok:
+                log_lines.append(f"[case] {case_path.name}: ok")
+            else:
+                failures.append(f"{case_path.name}: {detail}")
+                log_lines.append(f"[case] {case_path.name}: FAIL ({detail})")
     else:
+        remaining = timeout_s - (time.monotonic() - started)
+        ok, detail = run_target_isolated(target_path, None, remaining)
         ran_checks = 1
-        log_lines.append(f"[case] {target_path.name}: loaded")
+        if ok:
+            log_lines.append(f"[case] {target_path.name}: ok")
+        else:
+            failures.append(detail)
+            log_lines.append(f"[case] {target_path.name}: FAIL ({detail})")
 
     elapsed = time.monotonic() - started
     log_lines.append(f"[summary] elapsed_s={elapsed:.4f} ran_checks={ran_checks}/{EXPECTED_CHECKS}")

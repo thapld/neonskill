@@ -13,6 +13,11 @@ from pathlib import Path
 MAX_LOG_BYTES = 2 * 1024 * 1024
 TRIM_KEEP_BYTES = 1 * 1024 * 1024
 
+_SECRET_KEY_RE = (
+    r"(?:(?:[a-z0-9_-]*[-_])?(?:password|passwd|pwd|secret|token|api[-_]?key|apikey|private[-_]?key)"
+    r"|aws[-_]?secret[-_]?access[-_]?key)"
+)
+
 SECRET_RE = re.compile(
     r"("
     r"AIza[0-9A-Za-z_\-]{20,}"
@@ -24,12 +29,13 @@ SECRET_RE = re.compile(
     r"|xox[baprs]-[0-9A-Za-z\-]{10,}"
     r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
     r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*"
+    r"|(?i:Authorization:\s*(?:Bearer|Basic|Token)\s+\S+)"
     r"|Bearer\s+[0-9A-Za-z._\-+/=]+"
-    r"|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"
-    r"|(?i:\"(?:password|passwd|pwd|secret|token|api_key|apikey|access_token|aws_secret_access_key)\"\s*:\s*\"(?:\\.|[^\"\\])*\")"
-    r"|(?i:'(?:password|passwd|pwd|secret|token|api_key|apikey|access_token|aws_secret_access_key)'\s*:\s*'(?:\\.|[^'\\])*')"
-    r"|(?i:--(?:password|passwd|pwd|secret|token|api[-_]key|apikey|access[-_]token)(?:=|\s+)\S+)"
-    r"|(?i:(?:aws_secret_access_key|password|passwd|pwd|secret|token|api_key|apikey|access_token)\s*[:=]\s*['\"]?[^\s'\",;]+)"
+    r"|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^\s/]+@"
+    rf"|(?i:\"{_SECRET_KEY_RE}\"\s*:\s*\"(?:\\.|[^\"\\])*\")"
+    rf"|(?i:'{_SECRET_KEY_RE}'\s*:\s*'(?:\\.|[^'\\])*')"
+    rf"|(?i:--{_SECRET_KEY_RE}(?:=|\s+)(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\S+))"
+    rf"|(?i:{_SECRET_KEY_RE}\s*[:=]\s*(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\s'\",;]+))"
     r")"
 )
 

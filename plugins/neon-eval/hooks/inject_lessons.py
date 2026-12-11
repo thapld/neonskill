@@ -11,7 +11,7 @@ from pathlib import Path
 
 MAX_LESSON_LINES = 25
 MAX_CHARS = 2400
-FENCE_TAG_RE = re.compile(r"<\s*(/?)\s*(untrusted_project_lessons\b[^>]*)>", re.IGNORECASE)
+FENCE_TAG_RE = re.compile(r"<\s*(/?)\s*(untrusted_project_lessons\b[^><\r\n]*)>?", re.IGNORECASE)
 
 
 def resolve_workspace(payload: dict) -> Path | None:
