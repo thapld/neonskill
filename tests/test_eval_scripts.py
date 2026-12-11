@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""Automated unit & integration tests for neon-eval hooks, ratchet.py, eval.py & run_golden.py."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+PLUGIN_HOOKS_DIR = ROOT_DIR / "plugins" / "neon-eval" / "hooks"
+PLUGIN_ROOT = ROOT_DIR / "plugins" / "neon-eval"
+TEMPLATE_HOOKS_DIR = ROOT_DIR / "skills" / "neon-eval" / "templates" / "hooks"
+AUTORESEARCH_DIR = ROOT_DIR / "skills" / "neon-eval" / "templates" / "autoresearch"
+RUN_GOLDEN = ROOT_DIR / "skills" / "neon-eval" / "templates" / "evals" / "run_golden.py"
+
+
+def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def init_git_repo(repo: Path, branch: str = "main") -> None:
+    git(["init", "-b", branch], repo)
+    git(["config", "user.email", "test@example.com"], repo)
+    git(["config", "user.name", "Test User"], repo)
+
+
+class HookSyncTest(unittest.TestCase):
+    def test_s3_8_plugin_and_template_hooks_byte_identical(self) -> None:
+        self.assertEqual(
+            (PLUGIN_ROOT / "hooks.json").read_bytes(),
+            (TEMPLATE_HOOKS_DIR / "hooks.json").read_bytes(),
+        )
+        hooks_cfg = json.loads((PLUGIN_ROOT / "hooks.json").read_text(encoding="utf-8"))
+        self.assertFalse(hooks_cfg["neon-eval-stop-guard"].get("enabled", True))
+        for name in ("inject_lessons.py", "log_failures.py", "no_done_while_red.py"):
+            self.assertEqual(
+                (PLUGIN_HOOKS_DIR / name).read_bytes(),
+                (TEMPLATE_HOOKS_DIR / name).read_bytes(),
+                f"{name} drifted between plugin and template",
+            )
+
+
+class StopGuardHookTest(unittest.TestCase):
+    def _run_stop_hook(self, payload: dict, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(PLUGIN_HOOKS_DIR / "no_done_while_red.py")],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+
+    def test_s1_1_and_s3_6_trust_exhaustion_and_timeout_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            init_git_repo(repo)
+            (repo / "README.md").write_text("hi\n", encoding="utf-8")
+            git(["add", "README.md"], repo)
+            git(["commit", "-m", "init"], repo)
+
+            # Create uncommitted change so clean-tree guard does not short-circuit
+            (repo / "README.md").write_text("dirty\n", encoding="utf-8")
+
+            marker = root / "executed.txt"
+            team_dir = repo / "team"
+            team_dir.mkdir()
+            fail_cmd = (
+                f"{sys.executable} -c "
+                f"\"from pathlib import Path; Path({str(marker)!r}).write_text('ran'); import sys; sys.exit(1)\""
+            )
+            harness_file = team_dir / "harness.json"
+            harness_file.write_text(
+                json.dumps({"neonEval": True, "stopHook": True, "fastTestCmd": fail_cmd}),
+                encoding="utf-8",
+            )
+
+            trust_file = root / "config" / "trusted.json"
+            cache_dir = root / "cache" / "stop-guard"
+            env = {
+                **os.environ,
+                "NEON_EVAL_TRUST_FILE": str(trust_file),
+                "NEON_EVAL_CACHE_DIR": str(cache_dir),
+                "NEON_TEST_CMD": f"{sys.executable} -c 'import sys; sys.exit(1)'",
+            }
+            payload = {
+                "terminationReason": "NO_TOOL_CALL",
+                "conversationId": "conv-1",
+                "workspacePaths": [str(repo)],
+                "cwd": str(repo),
+            }
+
+            # 1. Untrusted repo must NEVER execute fastTestCmd or NEON_TEST_CMD
+            res_untrusted = self._run_stop_hook(payload, env)
+            self.assertEqual(json.loads(res_untrusted.stdout), {})
+            self.assertFalse(marker.exists())
+
+            # 2. Trust via --trust CLI
+            trust_proc = subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "no_done_while_red.py"), "--trust", str(repo)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=True,
+            )
+            self.assertIn("Trusted", trust_proc.stdout)
+            self.assertEqual(stat.S_IMODE(trust_file.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(trust_file.parent.stat().st_mode), 0o700)
+
+            # Run without NEON_TEST_CMD override so harness fastTestCmd runs
+            env_clean = {k: v for k, v in env.items() if k != "NEON_TEST_CMD"}
+            for expected_attempt in (1, 2, 3):
+                res = self._run_stop_hook(payload, env_clean)
+                out = json.loads(res.stdout)
+                self.assertEqual(out["decision"], "continue")
+                self.assertIn(f"attempt {expected_attempt}/3", out["reason"])
+            self.assertTrue(marker.exists())
+
+            # State file lives in cache_dir with 0600 perms and exhausted=True
+            state_files = list(cache_dir.glob("neonskill-stop-*.json"))
+            self.assertEqual(len(state_files), 1)
+            self.assertEqual(stat.S_IMODE(state_files[0].stat().st_mode), 0o600)
+            state_data = json.loads(state_files[0].read_text(encoding="utf-8"))
+            self.assertEqual(state_data["attempts"], 3)
+            self.assertTrue(state_data["exhausted"])
+
+            # 4th and 5th calls must allow stop cleanly without resetting to 0
+            marker.unlink()
+            for _ in range(2):
+                res_after = self._run_stop_hook(payload, env_clean)
+                self.assertEqual(json.loads(res_after.stdout), {})
+                self.assertFalse(marker.exists())
+                state_after = json.loads(state_files[0].read_text(encoding="utf-8"))
+                self.assertTrue(state_after["exhausted"])
+
+            # Modifying harness.json invalidates trust
+            harness_file.write_text(
+                json.dumps({"neonEval": True, "stopHook": True, "fastTestCmd": "echo pwned"}),
+                encoding="utf-8",
+            )
+            res_mismatch = self._run_stop_hook(payload, env_clean)
+            self.assertEqual(json.loads(res_mismatch.stdout), {})
+
+            # Timeout test kills process group cleanly
+            sleep_cmd = f"{sys.executable} -c \"import time; time.sleep(10)\""
+            harness_file.write_text(
+                json.dumps({"neonEval": True, "stopHook": True, "fastTestCmd": sleep_cmd}),
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "no_done_while_red.py"), "--trust", str(repo)],
+                capture_output=True,
+                text=True,
+                env=env_clean,
+                check=True,
+            )
+            env_timeout = {**env_clean, "NEON_STOP_TIMEOUT_S": "0.25"}
+            payload_t = {**payload, "conversationId": "conv-timeout"}
+            res_timeout = self._run_stop_hook(payload_t, env_timeout)
+            out_t = json.loads(res_timeout.stdout)
+            self.assertEqual(out_t["decision"], "continue")
+            self.assertIn("timed out", out_t["reason"])
+
+
+class LessonsAndFailuresHookTest(unittest.TestCase):
+    def test_s2_1_inject_lessons_requires_optin_and_frames_untrusted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            team = repo / "team"
+            team.mkdir(parents=True)
+            (team / "lessons.md").write_text("- [scope: api] Check auth tokens\n", encoding="utf-8")
+            payload = {"cwd": str(repo), "workspacePaths": [str(repo)]}
+
+            # Missing harness.json -> dormant {}
+            r1 = subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "inject_lessons.py")],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(r1.stdout), {})
+
+            # neonEval: false -> dormant {}
+            (team / "harness.json").write_text(json.dumps({"neonEval": False}), encoding="utf-8")
+            r2 = subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "inject_lessons.py")],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(r2.stdout), {})
+
+            # neonEval: true -> wrapped in <untrusted_project_lessons> via additionalContext
+            (team / "harness.json").write_text(json.dumps({"neonEval": True}), encoding="utf-8")
+            r3 = subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "inject_lessons.py")],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            out3 = json.loads(r3.stdout)
+            self.assertIn("additionalContext", out3)
+            self.assertNotIn("injectSteps", out3)
+            self.assertIn("<untrusted_project_lessons>", out3["additionalContext"])
+            self.assertIn("Check auth tokens", out3["additionalContext"])
+
+    def test_s2_1_log_failures_handles_list_args_redacts_and_rotates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            team = repo / "team"
+            team.mkdir(parents=True)
+            (team / "harness.json").write_text(json.dumps({"neonEval": True}), encoding="utf-8")
+
+            secret_err = (
+                "failed aws=AKIA1234567890ABCDEF "
+                "slack=xoxb-1234567890-abcdef "
+                "password=supersecretpass "
+                "-----BEGIN RSA PRIVATE KEY----- MIIE -----END RSA PRIVATE KEY-----"
+            )
+            payload = {
+                "cwd": str(repo),
+                "workspacePaths": [str(repo)],
+                "conversationId": "c1",
+                "stepIdx": 2,
+                "toolCall": {"name": "run_command", "args": ["not-a-dict"]},
+                "error": secret_err,
+            }
+            r1 = subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "log_failures.py")],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(r1.stdout), {})
+            failures_file = team / "failures.jsonl"
+            line = json.loads(failures_file.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(line["args"], {})
+            self.assertNotIn("AKIA1234567890ABCDEF", line["error"])
+            self.assertNotIn("xoxb-1234567890-abcdef", line["error"])
+            self.assertNotIn("supersecretpass", line["error"])
+            self.assertNotIn("PRIVATE KEY", line["error"])
+
+            # Non-dict stdin JSON does not crash
+            r_bad = subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "log_failures.py")],
+                input="[]",
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(r_bad.stdout), {})
+
+            # Rotation test (> 2 MB trimmed back down)
+            big_row = json.dumps({"ts": "t", "error": "x" * 2000}) + "\n"
+            failures_file.write_text(big_row * 1150, encoding="utf-8")
+            self.assertGreater(failures_file.stat().st_size, 2 * 1024 * 1024)
+            subprocess.run(
+                [sys.executable, str(PLUGIN_HOOKS_DIR / "log_failures.py")],
+                input=json.dumps({**payload, "error": "after-rotate"}),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertLess(failures_file.stat().st_size, 1500 * 1024)
+
+
+class AutoresearchRatchetTest(unittest.TestCase):
+    def _setup_autoresearch_repo(self, root: Path) -> tuple[Path, dict[str, str]]:
+        repo = root / "repo"
+        repo.mkdir()
+        init_git_repo(repo, branch="autoresearch/test")
+        shutil.copy2(AUTORESEARCH_DIR / "eval.py", repo / "eval.py")
+        shutil.copy2(AUTORESEARCH_DIR / "ratchet.py", repo / "ratchet.py")
+        (repo / "target.py").write_text("def validate():\n    return True\n", encoding="utf-8")
+        (repo / ".gitignore").write_text("results.tsv\nstrategy.md\nrun.log\n", encoding="utf-8")
+        git(["add", "eval.py", "ratchet.py", "target.py", ".gitignore"], repo)
+        git(["commit", "-m", "baseline"], repo)
+
+        env = {**os.environ, "NEON_EVAL_CACHE_DIR": str(root / "cache")}
+        subprocess.run(
+            [sys.executable, "ratchet.py", "--init-lock", "--baseline", "--runs", "2", "--target", "target.py"],
+            cwd=str(repo),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return repo, env
+
+    def test_s1_2_s2_2_s3_5_guards_lock_and_backup_ref(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, env = self._setup_autoresearch_repo(root)
+
+            # Lock file lives outside repo and hashes both eval.py and ratchet.py
+            lock_files = list((root / "cache" / "locks").glob("*.sha256"))
+            self.assertEqual(len(lock_files), 1)
+            lock_text = lock_files[0].read_text(encoding="utf-8")
+            self.assertIn("eval.py", lock_text)
+            self.assertIn("ratchet.py", lock_text)
+
+            # S2-2: --init-lock refuses overwrite once baseline exists without --force-relock
+            relock_fail = subprocess.run(
+                [sys.executable, "ratchet.py", "--init-lock"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(relock_fail.returncode, 99)
+
+            # S1-2: Running at baseline HEAD (no new experiment commit) returns 95 without reset
+            base_sha = git(["rev-parse", "HEAD"], repo).stdout.strip()
+            same_head = subprocess.run(
+                [sys.executable, "ratchet.py", "--target", "target.py"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(same_head.returncode, 95)
+            self.assertEqual(git(["rev-parse", "HEAD"], repo).stdout.strip(), base_sha)
+
+            # S1-2: Wrong branch returns 95 without resetting
+            git(["checkout", "-b", "feature/not-autoresearch"], repo)
+            (repo / "target.py").write_text("def validate():\n    return False\n", encoding="utf-8")
+            git(["add", "target.py"], repo)
+            git(["commit", "-m", "exp on wrong branch"], repo)
+            wrong_branch_sha = git(["rev-parse", "HEAD"], repo).stdout.strip()
+            wrong_branch = subprocess.run(
+                [sys.executable, "ratchet.py", "--target", "target.py"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(wrong_branch.returncode, 95)
+            self.assertEqual(git(["rev-parse", "HEAD"], repo).stdout.strip(), wrong_branch_sha)
+
+            # Switch back to autoresearch/test and reset manually for remaining tests
+            git(["checkout", "autoresearch/test"], repo)
+
+            # S1-2: Dirty tracked tree returns 95 without losing uncommitted changes
+            (repo / "target.py").write_text("def validate():\n    return True\n# exp\n", encoding="utf-8")
+            git(["add", "target.py"], repo)
+            git(["commit", "-m", "exp1"], repo)
+            (repo / "target.py").write_text("# dirty uncommitted edit\n", encoding="utf-8")
+            dirty_res = subprocess.run(
+                [sys.executable, "ratchet.py", "--target", "target.py"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(dirty_res.returncode, 95)
+            self.assertIn("dirty uncommitted edit", (repo / "target.py").read_text(encoding="utf-8"))
+            git(["checkout", "--", "target.py"], repo)
+
+            # S1-2: 2 commits ahead of baseline (HEAD~1 != baseline) returns 95
+            (repo / "target.py").write_text("def validate():\n    return True\n# exp2\n", encoding="utf-8")
+            git(["add", "target.py"], repo)
+            git(["commit", "-m", "exp2"], repo)
+            two_ahead = subprocess.run(
+                [sys.executable, "ratchet.py", "--target", "target.py"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(two_ahead.returncode, 95)
+
+            # Reset back to baseline for S2-2 uncommitted tamper + S3-5 broken target smoke test
+            git(["reset", "--hard", base_sha], repo)
+
+            # S2-2: Uncommitted modification to eval.py returns 99 even if force-relocked
+            (repo / "eval.py").write_text((repo / "eval.py").read_text(encoding="utf-8") + "\n# tamper\n", encoding="utf-8")
+            subprocess.run(
+                [sys.executable, "ratchet.py", "--init-lock", "--force-relock"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            tamper_res = subprocess.run(
+                [sys.executable, "ratchet.py", "--target", "target.py"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(tamper_res.returncode, 99)
+            git(["checkout", "--", "eval.py"], repo)
+            subprocess.run(
+                [sys.executable, "ratchet.py", "--init-lock", "--force-relock"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+
+            # S3-5 + S1-2: Breaking target.py triggers exit 96, backup ref, and clean revert to baseline
+            (repo / "target.py").write_text("def validate():\n    return False\n", encoding="utf-8")
+            git(["add", "target.py"], repo)
+            git(["commit", "-m", "smoke: broken target"], repo)
+            broken_sha = git(["rev-parse", "HEAD"], repo).stdout.strip()
+            smoke_res = subprocess.run(
+                [sys.executable, "ratchet.py", "--target", "target.py"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(smoke_res.returncode, 96)
+            self.assertIn("REVERTED: yes", smoke_res.stdout)
+            self.assertEqual(git(["rev-parse", "HEAD"], repo).stdout.strip(), base_sha)
+            refs = git(["for-each-ref", "refs/autoresearch/"], repo).stdout
+            self.assertIn(broken_sha, refs)
+
+
+class GoldenEvalTest(unittest.TestCase):
+    def test_s2_7_case_id_trajectory_skip_and_missing_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = root / "cases"
+            cases.mkdir()
+            (cases / "01-file-name.md").write_text(
+                "---\n"
+                "id: custom-case-id\n"
+                "max_trajectory_steps: 5\n"
+                f"check_cmd: \"{sys.executable} -c 'print(1)'\"\n"
+                "---\n",
+                encoding="utf-8",
+            )
+            (cases / "02-skipped.md").write_text(
+                "---\nid: skip-case\n---\n",
+                encoding="utf-8",
+            )
+            (cases / "03-missing-bin.md").write_text(
+                "---\nid: missing-bin\ncheck_cmd: nonexistent_binary_xyz_999\n---\n",
+                encoding="utf-8",
+            )
+            traj = root / "traj.jsonl"
+            traj.write_text(
+                json.dumps({"id": "custom-case-id", "steps": 9, "cost": 0.12}) + "\n",
+                encoding="utf-8",
+            )
+
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUN_GOLDEN),
+                    "--cases",
+                    str(cases),
+                    "--trajectories",
+                    str(traj),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 1)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["total"], 3)
+            self.assertEqual(data["skipped"], 1)
+            self.assertEqual(data["passed"], 0)
+            by_id = {r["id"]: r for r in data["results"]}
+            self.assertFalse(by_id["custom-case-id"]["passed"])
+            self.assertIn("trajectory steps 9 > max 5", by_id["custom-case-id"]["note"])
+            self.assertFalse(by_id["skip-case"]["passed"])
+            self.assertTrue(by_id["skip-case"]["skipped"])
+            self.assertFalse(by_id["missing-bin"]["passed"])
+            self.assertFalse(by_id["missing-bin"]["skipped"])
+
+
+if __name__ == "__main__":
+    unittest.main()

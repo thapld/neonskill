@@ -1,0 +1,349 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, "..");
+const CLI_PATH = path.join(ROOT_DIR, "bin", "cli.mjs");
+const INSTALL_SH = path.join(ROOT_DIR, "install.sh");
+const BUNDLED_VERSION = JSON.parse(
+  fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8")
+).version;
+
+function makeEnv(homeDir, extra = {}) {
+  return {
+    ...process.env,
+    HOME: homeDir,
+    CODEX_HOME: path.join(homeDir, ".codex"),
+    NEON_EVAL_TRUST_FILE: path.join(homeDir, ".config", "neonskill", "trusted.json"),
+    NEONSKILL_OFFLINE_CHECK: "1",
+    ...extra,
+  };
+}
+
+function runCli(args, env, cwd = ROOT_DIR) {
+  return spawnSync(process.execPath, [CLI_PATH, ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+}
+
+function runBashInstall(args, env, cwd = ROOT_DIR) {
+  return spawnSync("bash", [INSTALL_SH, ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+}
+
+function withTempSandbox(fn) {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-cli-test-"));
+  const homeDir = path.join(tmpRoot, "home");
+  const projectDir = path.join(tmpRoot, "repo");
+  fs.mkdirSync(homeDir, { recursive: true });
+  fs.mkdirSync(projectDir, { recursive: true });
+  try {
+    fn({ tmpRoot, homeDir, projectDir, env: makeEnv(homeDir) });
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
+test("S1-1: neon-eval plugin is strictly opt-in, preserved on update, removable, and trust-harness stores 0600 sha256", () => {
+  withTempSandbox(({ homeDir, projectDir, env }) => {
+    const resFresh = runCli(["--global"], env);
+    assert.equal(resFresh.status, 0, resFresh.stderr);
+    const agPlugins = path.join(homeDir, ".gemini", "config", "plugins");
+    const agSkills = path.join(homeDir, ".gemini", "config", "skills");
+    assert.equal(fs.existsSync(path.join(agPlugins, "neon-eval")), false);
+    const metaFresh = JSON.parse(
+      fs.readFileSync(path.join(agSkills, ".neonskill.json"), "utf8")
+    );
+    assert.deepEqual(metaFresh.plugins, []);
+
+    // Project install without --with-eval-plugin also skips neon-eval
+    const resProj = runCli(["--project", projectDir], env);
+    assert.equal(resProj.status, 0, resProj.stderr);
+    assert.equal(
+      fs.existsSync(path.join(projectDir, ".agents", "plugins", "neon-eval")),
+      false
+    );
+
+    // Update without --with-eval-plugin keeps plugins empty when not opted in
+    const resUpNoOpt = runCli(["--update", "--global"], env);
+    assert.equal(resUpNoOpt.status, 0, resUpNoOpt.stderr);
+    assert.equal(fs.existsSync(path.join(agPlugins, "neon-eval")), false);
+
+    // Explicit --with-eval-plugin installs neon-eval
+    const resOptIn = runCli(["--global", "--with-eval-plugin"], env);
+    assert.equal(resOptIn.status, 0, resOptIn.stderr);
+    assert.equal(
+      fs.existsSync(path.join(agPlugins, "neon-eval", "hooks.json")),
+      true
+    );
+    const metaOptIn = JSON.parse(
+      fs.readFileSync(path.join(agSkills, ".neonskill.json"), "utf8")
+    );
+    assert.deepEqual(metaOptIn.plugins, ["neon-eval"]);
+
+    // Subsequent --update without flag preserves previously opted-in neon-eval
+    const resUpPreserved = runCli(["--update"], env);
+    assert.equal(resUpPreserved.status, 0, resUpPreserved.stderr);
+    assert.equal(
+      fs.existsSync(path.join(agPlugins, "neon-eval", "hooks.json")),
+      true
+    );
+
+    // --without-eval-plugin removes neon-eval
+    const resOptOut = runCli(
+      ["--update", "--global", "--without-eval-plugin"],
+      env
+    );
+    assert.equal(resOptOut.status, 0, resOptOut.stderr);
+    assert.equal(fs.existsSync(path.join(agPlugins, "neon-eval")), false);
+    const metaOptOut = JSON.parse(
+      fs.readFileSync(path.join(agSkills, ".neonskill.json"), "utf8")
+    );
+    assert.deepEqual(metaOptOut.plugins, []);
+
+    // install.sh parity for --with-eval-plugin
+    const resShOptIn = runBashInstall(
+      ["--project", projectDir, "--with-eval-plugin"],
+      env
+    );
+    assert.equal(resShOptIn.status, 0, resShOptIn.stderr);
+    assert.equal(
+      fs.existsSync(
+        path.join(projectDir, ".agents", "plugins", "neon-eval", "hooks.json")
+      ),
+      true
+    );
+
+    // --trust-harness records sha256 with 0700 dir and 0600 file perms
+    fs.mkdirSync(path.join(projectDir, "team"), { recursive: true });
+    fs.writeFileSync(
+      path.join(projectDir, "team", "harness.json"),
+      JSON.stringify({ neonEval: true, stopHook: true, fastTestCmd: "npm test" }),
+      "utf8"
+    );
+    const resTrust = runCli(["--trust-harness", projectDir], env);
+    assert.equal(resTrust.status, 0, resTrust.stderr);
+    const trustFile = env.NEON_EVAL_TRUST_FILE;
+    assert.equal(fs.existsSync(trustFile), true);
+    assert.equal(fs.statSync(path.dirname(trustFile)).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(trustFile).mode & 0o777, 0o600);
+    const trustData = JSON.parse(fs.readFileSync(trustFile, "utf8"));
+    const resolvedRepo = fs.realpathSync(projectDir);
+    assert.match(trustData[resolvedRepo].sha256, /^[0-9a-f]{64}$/);
+  });
+});
+
+test("S1-3: user-owned verifier.md is preserved without --force, untouched by --uninstall, and backed up on --force", () => {
+  withTempSandbox(({ homeDir, env }) => {
+    const claudeAgents = path.join(homeDir, ".claude", "agents");
+    const claudeSkills = path.join(homeDir, ".claude", "skills");
+    const verifierDst = path.join(claudeAgents, "verifier.md");
+    fs.mkdirSync(claudeAgents, { recursive: true });
+    fs.writeFileSync(verifierDst, "USER_OWNED_VERIFIER\n", "utf8");
+
+    // Install without --force must preserve user-owned verifier.md and not claim ownership
+    const resInstall = runCli(["--claude"], env);
+    assert.equal(resInstall.status, 0, resInstall.stderr);
+    assert.equal(
+      fs.readFileSync(verifierDst, "utf8"),
+      "USER_OWNED_VERIFIER\n"
+    );
+    const meta1 = JSON.parse(
+      fs.readFileSync(path.join(claudeSkills, ".neonskill.json"), "utf8")
+    );
+    assert.deepEqual(meta1.agents, []);
+
+    // Uninstall must NOT delete user-owned verifier.md
+    const resUninstall1 = runCli(["--uninstall", "--claude"], env);
+    assert.equal(resUninstall1.status, 0, resUninstall1.stderr);
+    assert.equal(
+      fs.readFileSync(verifierDst, "utf8"),
+      "USER_OWNED_VERIFIER\n"
+    );
+
+    // Install with --force backs up user-owned verifier.md and takes ownership
+    const resForce = runCli(["--claude", "--force"], env);
+    assert.equal(resForce.status, 0, resForce.stderr);
+    const backups = fs
+      .readdirSync(claudeAgents)
+      .filter((f) => f.startsWith("verifier.md.bak-"));
+    assert.equal(backups.length, 1);
+    assert.equal(
+      fs.readFileSync(path.join(claudeAgents, backups[0]), "utf8"),
+      "USER_OWNED_VERIFIER\n"
+    );
+    assert.notEqual(
+      fs.readFileSync(verifierDst, "utf8"),
+      "USER_OWNED_VERIFIER\n"
+    );
+    const meta2 = JSON.parse(
+      fs.readFileSync(path.join(claudeSkills, ".neonskill.json"), "utf8")
+    );
+    assert.deepEqual(meta2.agents, ["verifier.md"]);
+
+    // Uninstall now removes neonskill-managed verifier.md while keeping user backup
+    const resUninstall2 = runCli(["--uninstall", "--claude"], env);
+    assert.equal(resUninstall2.status, 0, resUninstall2.stderr);
+    assert.equal(fs.existsSync(verifierDst), false);
+    assert.equal(fs.existsSync(path.join(claudeAgents, backups[0])), true);
+
+    // install.sh parity check for user-owned verifier.md
+    fs.writeFileSync(verifierDst, "USER_OWNED_SH\n", "utf8");
+    const resShInstall = runBashInstall(["--claude"], env);
+    assert.equal(resShInstall.status, 0, resShInstall.stderr);
+    assert.equal(fs.readFileSync(verifierDst, "utf8"), "USER_OWNED_SH\n");
+    const resShUninstall = runBashInstall(["--uninstall", "--claude"], env);
+    assert.equal(resShUninstall.status, 0, resShUninstall.stderr);
+    assert.equal(fs.readFileSync(verifierDst, "utf8"), "USER_OWNED_SH\n");
+  });
+});
+
+test("S2-4 & S3-4: orphan neon-* skills are cleaned on --update while unsafe/non-neon names are never deleted", () => {
+  withTempSandbox(({ homeDir, env }) => {
+    const claudeSkills = path.join(homeDir, ".claude", "skills");
+    assert.equal(runCli(["--claude"], env).status, 0);
+
+    // Create an orphan neon-* skill, a non-neon custom skill, and a traversal target
+    const orphanDir = path.join(claudeSkills, "neon-retired-orphan");
+    const customDir = path.join(claudeSkills, "custom-user-skill");
+    const outsideDir = path.join(homeDir, ".claude", "outside-escape");
+    fs.mkdirSync(orphanDir, { recursive: true });
+    fs.mkdirSync(customDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(path.join(orphanDir, "SKILL.md"), "orphan\n");
+    fs.writeFileSync(path.join(customDir, "keep.txt"), "keep\n");
+    fs.writeFileSync(path.join(outsideDir, "keep.txt"), "keep\n");
+
+    const metaPath = path.join(claudeSkills, ".neonskill.json");
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    meta.skills.push("neon-retired-orphan", "custom-user-skill", "../outside-escape");
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+
+    // Dry-run must preview orphan removal without deleting
+    const resDry = runCli(["--update", "--claude", "--dry-run"], env);
+    assert.equal(resDry.status, 0, resDry.stderr);
+    assert.match(resDry.stdout, /neon-retired-orphan/);
+    assert.equal(fs.existsSync(orphanDir), true);
+
+    // Real --update removes neon-retired-orphan, leaves custom-user-skill and outside-escape intact
+    const resUp = runCli(["--update", "--claude"], env);
+    assert.equal(resUp.status, 0, resUp.stderr);
+    assert.equal(fs.existsSync(orphanDir), false);
+    assert.equal(fs.existsSync(path.join(customDir, "keep.txt")), true);
+    assert.equal(fs.existsSync(path.join(outsideDir, "keep.txt")), true);
+
+    // Repeat with install.sh
+    fs.mkdirSync(orphanDir, { recursive: true });
+    fs.writeFileSync(path.join(orphanDir, "SKILL.md"), "orphan\n");
+    const metaSh = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    metaSh.skills.push("neon-retired-orphan", "custom-user-skill", "../outside-escape");
+    fs.writeFileSync(metaPath, JSON.stringify(metaSh, null, 2));
+
+    const resShUp = runBashInstall(["--update", "--no-pull", "--claude"], env);
+    assert.equal(resShUp.status, 0, resShUp.stderr);
+    assert.equal(fs.existsSync(orphanDir), false);
+    assert.equal(fs.existsSync(path.join(customDir, "keep.txt")), true);
+    assert.equal(fs.existsSync(path.join(outsideDir, "keep.txt")), true);
+
+    // Also confirm --uninstall rejects non-neon/traversal entries in meta
+    const metaUn = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    metaUn.skills.push("custom-user-skill", "../outside-escape");
+    fs.writeFileSync(metaPath, JSON.stringify(metaUn, null, 2));
+    const resUn = runCli(["--uninstall", "--claude"], env);
+    assert.equal(resUn.status, 0, resUn.stderr);
+    assert.equal(fs.existsSync(path.join(customDir, "keep.txt")), true);
+    assert.equal(fs.existsSync(path.join(outsideDir, "keep.txt")), true);
+  });
+});
+
+test("S2-5: --uninstall without an explicit target exits 1 and deletes nothing", () => {
+  withTempSandbox(({ homeDir, env }) => {
+    assert.equal(runCli(["--claude"], env).status, 0);
+    const claudeSkills = path.join(homeDir, ".claude", "skills");
+    assert.equal(fs.existsSync(path.join(claudeSkills, "neon-plan")), true);
+
+    const resCliFail = runCli(["--uninstall"], env);
+    assert.equal(resCliFail.status, 1);
+    assert.equal(fs.existsSync(path.join(claudeSkills, "neon-plan")), true);
+
+    const resShFail = runBashInstall(["--uninstall"], env);
+    assert.equal(resShFail.status, 1);
+    assert.equal(fs.existsSync(path.join(claudeSkills, "neon-plan")), true);
+
+    // Explicit --all-detected succeeds
+    const resAllDetected = runCli(["--uninstall", "--all-detected"], env);
+    assert.equal(resAllDetected.status, 0, resAllDetected.stderr);
+    assert.equal(fs.existsSync(path.join(claudeSkills, "neon-plan")), false);
+  });
+});
+
+test("S3-2 & S3-1: --check exits 1 when outdated/legacy, 0 when up-to-date or ahead, and install.sh does not downgrade newer installs", () => {
+  withTempSandbox(({ homeDir, env }) => {
+    const claudeSkills = path.join(homeDir, ".claude", "skills");
+    const metaPath = path.join(claudeSkills, ".neonskill.json");
+
+    assert.equal(runCli(["--claude"], env).status, 0);
+
+    // Up to date -> exit 0
+    assert.equal(runCli(["--check", "--claude"], env).status, 0);
+    assert.equal(runBashInstall(["--check", "--claude"], env).status, 0);
+
+    // Outdated -> exit 1
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    meta.version = "2.10.0";
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+    assert.equal(runCli(["--check", "--claude"], env).status, 1);
+    assert.equal(runBashInstall(["--check", "--claude"], env).status, 1);
+
+    // Newer install (99.0.0) -> ahead -> exit 0, and --update skips downgrade without --force
+    meta.version = "99.0.0";
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+    const chkNewCli = runCli(["--check", "--claude"], env);
+    assert.equal(chkNewCli.status, 0, chkNewCli.stderr);
+    assert.match(chkNewCli.stdout, /ahead/);
+
+    const chkNewSh = runBashInstall(["--check", "--claude"], env);
+    assert.equal(chkNewSh.status, 0, chkNewSh.stderr);
+    assert.match(chkNewSh.stdout, /ahead/);
+
+    const upNewSh = runBashInstall(["--update", "--no-pull", "--claude"], env);
+    assert.equal(upNewSh.status, 0);
+    assert.equal(
+      JSON.parse(fs.readFileSync(metaPath, "utf8")).version,
+      "99.0.0"
+    );
+
+    // Legacy install (no .neonskill.json) -> exit 1
+    fs.rmSync(metaPath);
+    assert.equal(runCli(["--check", "--claude"], env).status, 1);
+    assert.equal(runBashInstall(["--check", "--claude"], env).status, 1);
+  });
+});
+
+test("S3-3: combining --project with a global target flag fails fast with exit 1", () => {
+  withTempSandbox(({ projectDir, env }) => {
+    const resCli = runCli(["--project", projectDir, "--target", "claude"], env);
+    assert.equal(resCli.status, 1);
+    assert.match(resCli.stderr, /--project cannot be combined/);
+
+    const resSh = runBashInstall(["--project", projectDir, "--claude"], env);
+    assert.equal(resSh.status, 1);
+    assert.match(resSh.stderr, /--project cannot be combined/);
+
+    // Verify bundled version sanity
+    const verRes = runCli(["--version"], env);
+    assert.equal(verRes.status, 0);
+    assert.equal(verRes.stdout.trim(), BUNDLED_VERSION);
+  });
+});

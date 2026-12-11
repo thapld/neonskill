@@ -1,4 +1,4 @@
-# `neonskill` v2.13.0 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.14.0 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -48,7 +48,7 @@ Use neon-slice to execute Slice <N> from <SPEC_PATH> (verify with <TEST_CMD>, ze
 ```text
 /goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.
 ```
-*(v2.11.1: Incremental Red → Green từng test; assert qua public seams/hành vi UI; cấm tautological assertions. v2.13.0: Pre-flight kiểm tra nhãn `Create|Modify|Delete` trước khi sửa — `Create` đã tồn tại hoặc `Modify`/`Delete` thiếu → dừng báo lỗi.)*
+*(v2.11.1: Incremental Red → Green từng test; assert qua public seams/hành vi UI; cấm tautological assertions. v2.13.0–v2.14.0: Pre-flight kiểm tra nhãn `Create|Modify|Delete` đối chiếu nhánh `<base>` — `Create` đã tồn tại trên `<base>` hoặc `Modify`/`Delete` thiếu → dừng báo lỗi.)*
 
 ### 5) Chạy Song song & Nhiều Milestone (`neon-teamwork` / `/swarm` / `/teamwork`)
 ```text
@@ -113,7 +113,7 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 /neon-eval Inspect this repo, time <TEST_CMD>, and propose suitable opt-in hooks / team / evals setup (ask before writing files).
 ```
 ```text
-/neon-eval Start an opt-in Autoresearch Git Ratchet Loop on branch autoresearch/<tag> for <metric goal>: copy templates/autoresearch/{program.md,eval.py,ratchet.py,results.tsv}, ignore results.tsv/run.log/.eval.sha256, lock eval.py + ratchet.py (chmod 444) and run --init-lock --baseline --runs 5 for 1-sigma noise floor, run the 30s deliberate-fail smoke test (confirm exit 96 + auto-revert), then run up to 20 rounds (HIGH, <60s timeout, trace-driven via FAIL_TRACE + near_miss, 5-miss Bilevel Meta-Loop updating only ## ACTIVE STRATEGY, no /compact mid-loop; rotate via 15-line HANDOFF.md at R15-20 and run Blind @verifier + ../heldout check).
+/neon-eval Start an opt-in Autoresearch Git Ratchet Loop on branch autoresearch/<tag> for <metric goal>: copy templates/autoresearch/{program.md,strategy.md,eval.py,ratchet.py,results.tsv}, ignore results.tsv/strategy.md/run.log/.eval.sha256, lock eval.py + ratchet.py (chmod 444) and run --init-lock --baseline --runs 5 for 1-sigma noise floor, run the 30s deliberate-fail smoke test (confirm exit 96 + auto-revert), then run up to 20 rounds (HIGH, <60s timeout, trace-driven via FAIL_TRACE + near_miss, 5-miss Bilevel Meta-Loop updating only untracked strategy.md, no /compact mid-loop; rotate via 15-line HANDOFF.md at R15-20 and run Blind @verifier + ../heldout check).
 ```
 
 ---
@@ -129,6 +129,6 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 | **Claude Code không đọc `AGENTS.md` hoặc sợ đụng `~/.claude/skills/synced`** | Claude Code mặc định đọc `CLAUDE.md` | Tạo file `CLAUDE.md` đúng 1 dòng `@AGENTS.md`. Cài bằng `neonskill --claude` / `--target all` hoàn toàn không đụng `~/.claude/skills/synced/` hay `~/.claude/plugins/`. |
 | **Codex CLI / App chưa thấy `neon-*` hoặc lo chạm `~/.codex/skills/.system/`** | Chưa đồng bộ target `codex` hoặc phiên Codex cũ chưa reload | Chạy `npx --yes github:thapld/neonskill#main --codex` (hoặc `--target all`) và mở session Codex mới. Codex tự đọc `AGENTS.md` ở gốc repo và gọi skill bằng `$neon-plan`, `$neon-slice`, ...; `.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` và SQLite luôn được giữ nguyên. |
 | **Neon trên Antigravity tốn kém bất thường hoặc suy luận nông hơn kỳ vọng** | Antigravity app có thể mặc định Neon ở `medium`, hoặc `e2e mcp` chạy trực tiếp trong phiên `Neon · HIGH` | Chủ động chọn **`Neon · HIGH`** cho plan/review (tránh `XHIGH` 8.6x khi không cần); giao click-through `e2e mcp` cho **`Hydrogen · MEDIUM`**; tắt MCP dư thừa; kiểm tra `/usage`. |
-| **Agent bị kẹt ở `Stop` hook khi test suite chạy chậm (`Docker`/`DB`/`E2E`)** | Repo có `team/harness.json` đặt `"stopHook": true` với lệnh test `> 15s` | Đổi `"stopHook": false` trong `team/harness.json` (chỉ dùng `stopHook: true` cho unit test `< 15s`), hoặc tắt toàn cục bằng `agy plugin disable neon-eval`. |
+| **Agent bị kẹt ở `Stop` hook hoặc không kích hoạt `neon-eval`** | Repo chưa bật `"neonEval": true` + `"stopHook": true` trong `team/harness.json`, chưa trust SHA-256 (`--trust-harness`), hoặc `Stop` hook chạy cho suite `> 15s` | Cài plugin với `--with-eval-plugin`; đặt `"neonEval": true` + `"stopHook": false` cho suite nặng, hoặc chạy `neonskill --trust-harness .` cho unit test `< 15s`; tắt toàn cục bằng `--without-eval-plugin` hoặc `agy plugin disable neon-eval`. |
 | **`Unknown model ID: gemini-4-neon` (hoặc `providerRejected` khi spawn worker Orca / T3 Code)** | Tài khoản không có `gemini-4-neon` hoặc skill/prompt hardcode model ngoài `available ∩ allowed` | Kiểm tra `orchestrator_capabilities` (T3) hoặc `ORCA agent installed --json` (Orca) và khai báo `Allowed Models` trong `AGENTS.md`. Trên Orca, chạy `orca orchestration worker-release --dispatch <id>` + dọn worktree dư rồi retry **1 lần** sang lựa chọn tiếp theo trong `available ∩ allowed` (`--agent claude` cho Opus, `--agent codex`, hoặc `--agent antigravity --model gemini-4-hydrogen --effort high`); dừng hỏi nếu giao rỗng. |
 | **`npx github:thapld/neonskill --update` vẫn chạy bản cũ** | `npx` giữ cache bản tải trước đó | Chạy `npx --yes github:thapld/neonskill#main --update` (hoặc `npx --ignore-existing github:thapld/neonskill#main --update`) rồi xác nhận bằng `--check`. |

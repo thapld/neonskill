@@ -15,8 +15,8 @@ Strict 3-line machine-readable stdout contract (ALL verbose logs go to run.log):
   FAIL_TRACE: <single-line compact trace, max 240 chars>
 
 Integrity rules:
-  1. Assertion-count integrity: assert an exact minimum/expected count of checks
-     (`expected_checks`) so skipped/deleted cases cannot silently pass the guard.
+  1. Assertion-count integrity: update EXPECTED_CHECKS explicitly whenever you add
+     or remove cases so skipped/deleted cases cannot silently pass the guard.
   2. External holdout: keep 5-10 unseen validation cases in `../heldout/`
      OUTSIDE the repo tree; never read `../heldout/` during the loop — run it
      only on the final winner and baseline via `--cases ../heldout`.
@@ -26,13 +26,18 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
 
 DEFAULT_TIMEOUT_S = 45.0
 DEFAULT_LOG_PATH = "run.log"
+DEFAULT_TARGET_PATH = os.environ.get("AUTORESEARCH_TARGET", "target.py")
 MAX_TRACE_LEN = 240
+
+# Update this explicit constant when adding/removing fixture cases in --cases.
+EXPECTED_CHECKS = 1
 
 
 def compact_trace(text: str) -> str:
@@ -58,6 +63,13 @@ def load_local_module(module_name: str, file_path: Path):
     return module
 
 
+def resolve_target_path() -> Path:
+    candidate = Path(DEFAULT_TARGET_PATH)
+    if candidate.is_file():
+        return candidate
+    return Path(__file__).resolve().parent / DEFAULT_TARGET_PATH
+
+
 def evaluate(
     cases_dir: Path | None,
     timeout_s: float,
@@ -65,35 +77,42 @@ def evaluate(
 ) -> tuple[float, bool, str]:
     """Compute a deterministic scalar metric, guard status, and compact trace.
 
-    Replace this body with your deterministic measurement (e.g., latency p95,
-    bundle size in KB, parser/scraper accuracy, or prompt format rubric).
-
-    Returns:
-      (metric_float, guard_passed, fail_or_bottleneck_trace)
+    Loads `target.py` via `load_local_module` so syntax/runtime breakages in the
+    target immediately fail the guard, and verifies `ran_checks == EXPECTED_CHECKS`.
     """
     started = time.monotonic()
 
-    # Example deterministic check with assertion-count integrity:
-    # 1) Load target via `load_local_module("target", Path(__file__).resolve().parent / "target.py")`
-    # 2) Run all deterministic test cases and verify `ran_checks >= expected_checks`
-    cases = sorted(cases_dir.glob("*")) if cases_dir and cases_dir.is_dir() else []
-    expected_checks = len(cases)
-    ran_checks = 0
-    failures: list[str] = []
+    target_path = resolve_target_path()
+    if not target_path.is_file():
+        return float("nan"), False, f"target not found: {target_path}"
 
-    for case_path in cases:
-        ran_checks += 1
-        log_lines.append(f"[case] {case_path.name}: ok")
+    target_mod = load_local_module("target", target_path)
+    failures: list[str] = []
+    validate_fn = getattr(target_mod, "validate", None)
+    if callable(validate_fn) and validate_fn() is False:
+        failures.append("target.validate() returned False")
+
+    ran_checks = 0
+    if cases_dir is not None:
+        if not cases_dir.is_dir():
+            return float("nan"), False, f"cases directory not found: {cases_dir}"
+        cases = sorted(p for p in cases_dir.glob("*") if p.is_file())
+        for case_path in cases:
+            ran_checks += 1
+            log_lines.append(f"[case] {case_path.name}: ok")
+    else:
+        ran_checks = 1
+        log_lines.append(f"[case] {target_path.name}: loaded")
 
     elapsed = time.monotonic() - started
-    log_lines.append(f"[summary] elapsed_s={elapsed:.4f} ran_checks={ran_checks}/{expected_checks}")
+    log_lines.append(f"[summary] elapsed_s={elapsed:.4f} ran_checks={ran_checks}/{EXPECTED_CHECKS}")
 
     if elapsed > timeout_s:
         return float("nan"), False, f"budget exceeded: {elapsed:.2f}s > {timeout_s:.1f}s"
 
-    # Assertion-count integrity guard: fail if checks were skipped or dropped.
-    if ran_checks != expected_checks:
-        return float("nan"), False, f"assertion count mismatch: ran {ran_checks}, expected {expected_checks}"
+    guard = ran_checks == EXPECTED_CHECKS and EXPECTED_CHECKS > 0
+    if not guard:
+        return float("nan"), False, f"assertion count mismatch: ran {ran_checks}, expected {EXPECTED_CHECKS}"
 
     if failures:
         return 0.0, False, f"{len(failures)} failed; first={failures[0]}"

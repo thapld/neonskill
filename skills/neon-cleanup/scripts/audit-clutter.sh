@@ -93,8 +93,8 @@ echo "4. Suspect probe/debug/QA/scratch/repro items & *test* outside canonical t
       \( -name '.git' -o -name 'node_modules' -o -name 'dist' -o -name 'build' -o -name '.next' -o -name 'target' -o -name 'vendor' -o -name '.venv' -o -name '.cache' -o -name '__pycache__' -o -name '.turbo' -o -name '.pytest_cache' \) -prune \
       -o \( -iname '*probe*' -o -iname '*qa_*' -o -iname '*tmp_*' -o -iname '*debug*' -o -iname '*repro*' -o -iname '*scratch*' \) -print 2>/dev/null || true
     find . \
-      \( -name '.git' -o -name 'node_modules' -o -name 'dist' -o -name 'build' -o -name '.next' -o -name 'target' -o -name 'vendor' -o -name '.venv' -o -name '.cache' -o -name '__pycache__' -o -name '.turbo' -o -name '.pytest_cache' -o \( -type d \( -path './test' -o -path './tests' -o -path './__tests__' -o -path './spec' -o -path './specs' -o -path './e2e' \) \) \) -prune \
-      -o -iname '*test*' -print 2>/dev/null || true
+      \( -name '.git' -o -name 'node_modules' -o -name 'dist' -o -name 'build' -o -name '.next' -o -name 'target' -o -name 'vendor' -o -name '.venv' -o -name '.cache' -o -name '__pycache__' -o -name '.turbo' -o -name '.pytest_cache' -o -name '__tests__' -o \( -type d \( -path './test' -o -path './tests' -o -path './__tests__' -o -path './spec' -o -path './specs' -o -path './e2e' \) \) \) -prune \
+      -o -iname '*test*' ! -iname '*.test.*' ! -iname '*.spec.*' ! -iname '*_test.go' -print 2>/dev/null || true
   } | sed 's|^\./||' | LC_ALL=C sort -u || true
 } | print_list
 

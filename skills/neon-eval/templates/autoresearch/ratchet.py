@@ -8,11 +8,12 @@ Lock read-only alongside eval.py before Round 1:
   chmod 444 eval.py ratchet.py
   python3 ratchet.py --init-lock --baseline --runs 5
 
-Hard gates (auto-reverts via `git reset --hard HEAD~1` in normal ratchet mode):
-  99  TAMPERED      eval.py SHA-256 mismatches .eval.sha256 (or lock missing)
+Hard gates (auto-reverts via safe-guarded `git reset --hard HEAD~1` in normal mode):
+  99  TAMPERED      eval.py/ratchet.py SHA-256 mismatch, uncommitted tamper, or invalid --init-lock
   98  OUT OF SCOPE  HEAD~1..HEAD diff is empty or touches files outside --target
   97  TIMEOUT       eval.py exceeded --timeout seconds under `python3 -I`
   96  GUARD FAIL    non-zero exit, missing `GUARD: PASS`, or invalid `METRIC:`
+  95  UNSAFE RESET  dirty tracked files, non-autoresearch branch, or HEAD/HEAD~1 mismatch
 
 Normal outcomes (exit 0):
   keep       improvement > 1*sigma (keeps commit)
@@ -30,16 +31,17 @@ import os
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path, PurePosixPath
 
 EXIT_TAMPERED = 99
 EXIT_OUT_OF_SCOPE = 98
 EXIT_TIMEOUT = 97
 EXIT_GUARD_FAIL = 96
+EXIT_UNSAFE_RESET = 95
 
 DEFAULT_TARGET = os.environ.get("AUTORESEARCH_TARGET", "target.py")
 DEFAULT_EVAL = "eval.py"
-DEFAULT_HASH_FILE = ".eval.sha256"
 DEFAULT_RESULTS = "results.tsv"
 DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_BASELINE_RUNS = 5
@@ -73,41 +75,6 @@ def sha256_file(path: Path) -> str:
     return hasher.hexdigest()
 
 
-def write_lock_file(eval_path: Path, hash_file: Path) -> str:
-    if not eval_path.is_file():
-        raise FileNotFoundError(f"Evaluator not found: {eval_path}")
-    digest = sha256_file(eval_path)
-    label = eval_path.name
-    hash_file.write_text(f"{digest}  {label}\n", encoding="utf-8")
-    return digest
-
-
-def verify_eval_hash(eval_path: Path, hash_file: Path) -> tuple[bool, str]:
-    if not eval_path.is_file():
-        return False, f"missing evaluator: {eval_path}"
-    if not hash_file.is_file():
-        return False, f"missing lock file: {hash_file} (run --init-lock first)"
-    try:
-        raw = hash_file.read_text(encoding="utf-8")
-    except OSError as exc:
-        return False, f"unable to read {hash_file}: {exc}"
-
-    expected = ""
-    for line in raw.splitlines():
-        stripped = line.strip()
-        if stripped:
-            expected = stripped.split()[0].lower()
-            break
-
-    if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
-        return False, f"invalid SHA-256 format in {hash_file}"
-
-    actual = sha256_file(eval_path).lower()
-    if not hmac.compare_digest(actual, expected):
-        return False, f"eval.py SHA-256 mismatch (expected {expected[:12]}..., got {actual[:12]}...)"
-    return True, actual
-
-
 def run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args],
@@ -125,6 +92,161 @@ def get_repo_root(cwd: Path) -> Path | None:
     return Path(proc.stdout.strip()).resolve()
 
 
+def get_locks_cache_dir() -> Path:
+    override = os.environ.get("NEON_EVAL_CACHE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser() / "locks"
+    return Path.home() / ".cache" / "neonskill" / "locks"
+
+
+def default_lock_file(cwd: Path) -> Path:
+    repo_root = get_repo_root(cwd) or cwd.resolve()
+    digest = hashlib.sha256(str(repo_root.resolve()).encode("utf-8")).hexdigest()[:16]
+    return get_locks_cache_dir() / f"{digest}.sha256"
+
+
+def resolve_ratchet_path(cwd: Path) -> Path:
+    candidate = cwd / "ratchet.py"
+    if candidate.is_file():
+        return candidate
+    return Path(__file__).resolve()
+
+
+def has_baseline_in_results(results_path: Path) -> bool:
+    if not results_path.is_file():
+        return False
+    lines = [ln for ln in results_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+    if not lines:
+        return False
+    header = lines[0].split("\t")
+    col_idx = {name.strip(): idx for idx, name in enumerate(header)}
+    has_header = "status" in col_idx and "metric" in col_idx
+    data_lines = lines[1:] if has_header else lines
+    for line in data_lines:
+        parts = line.split("\t")
+        if has_header:
+            status = parts[col_idx["status"]].strip().lower() if col_idx["status"] < len(parts) else ""
+        else:
+            status = parts[5].strip().lower() if len(parts) > 5 else ""
+        if status == "baseline":
+            return True
+    return False
+
+
+def write_lock_file(eval_path: Path, ratchet_path: Path, lock_file: Path) -> tuple[str, str]:
+    if not eval_path.is_file():
+        raise FileNotFoundError(f"Evaluator not found: {eval_path}")
+    if not ratchet_path.is_file():
+        raise FileNotFoundError(f"Ratchet script not found: {ratchet_path}")
+    if lock_file.is_symlink():
+        raise OSError(f"Refusing to write symlinked lock file: {lock_file}")
+
+    eval_digest = sha256_file(eval_path).lower()
+    ratchet_digest = sha256_file(ratchet_path).lower()
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    content = f"{eval_digest}  {eval_path.name}\n{ratchet_digest}  {ratchet_path.name}\n"
+    lock_file.write_text(content, encoding="utf-8")
+    try:
+        os.chmod(lock_file, 0o600)
+    except OSError:
+        pass
+    return eval_digest, ratchet_digest
+
+
+def parse_lock_entries(raw: str) -> dict[str, str]:
+    entries: dict[str, str] = {}
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) != 2:
+            continue
+        digest, label = parts[0].lower(), parts[1].strip()
+        if len(digest) == 64 and all(c in "0123456789abcdef" for c in digest):
+            entries[Path(label).name] = digest
+    return entries
+
+
+def check_uncommitted_locked_files(
+    eval_path: Path,
+    ratchet_path: Path,
+    cwd: Path,
+) -> tuple[bool, str]:
+    repo_root = get_repo_root(cwd)
+    if repo_root is None:
+        return True, "not a git repo"
+
+    head_exists = run_git(["rev-parse", "--verify", "HEAD^{commit}"], repo_root)
+    if head_exists.returncode != 0:
+        return True, "no HEAD commit yet"
+
+    rel_paths: list[str] = []
+    for p in (eval_path, ratchet_path):
+        try:
+            rel = p.resolve().relative_to(repo_root).as_posix()
+            if rel not in rel_paths:
+                rel_paths.append(rel)
+        except ValueError:
+            continue
+
+    if not rel_paths:
+        return True, "locked files outside repo"
+
+    wt = run_git(["diff", "--quiet", "HEAD", "--", *rel_paths], repo_root)
+    idx = run_git(["diff", "--cached", "--quiet", "HEAD", "--", *rel_paths], repo_root)
+    if wt.returncode != 0 or idx.returncode != 0:
+        return False, "uncommitted modifications to eval.py or ratchet.py relative to HEAD"
+    return True, "clean relative to HEAD"
+
+
+def verify_eval_hash(
+    eval_path: Path,
+    ratchet_path: Path,
+    lock_file: Path,
+    cwd: Path,
+) -> tuple[bool, str]:
+    if not eval_path.is_file():
+        return False, f"missing evaluator: {eval_path}"
+    if not ratchet_path.is_file():
+        return False, f"missing ratchet script: {ratchet_path}"
+    if lock_file.is_symlink() or not lock_file.is_file():
+        return False, f"missing lock file: {lock_file} (run --init-lock first)"
+    try:
+        raw = lock_file.read_text(encoding="utf-8")
+    except OSError as exc:
+        return False, f"unable to read {lock_file}: {exc}"
+
+    entries = parse_lock_entries(raw)
+    expected_eval = entries.get(eval_path.name) or entries.get("eval.py")
+    expected_ratchet = entries.get(ratchet_path.name) or entries.get("ratchet.py")
+
+    if not expected_eval:
+        return False, f"missing or invalid SHA-256 entry for {eval_path.name} in {lock_file}"
+    if not expected_ratchet:
+        return False, f"missing or invalid SHA-256 entry for {ratchet_path.name} in {lock_file}"
+
+    actual_eval = sha256_file(eval_path).lower()
+    if not hmac.compare_digest(actual_eval, expected_eval):
+        return (
+            False,
+            f"{eval_path.name} SHA-256 mismatch (expected {expected_eval[:12]}..., got {actual_eval[:12]}...)",
+        )
+
+    actual_ratchet = sha256_file(ratchet_path).lower()
+    if not hmac.compare_digest(actual_ratchet, expected_ratchet):
+        return (
+            False,
+            f"{ratchet_path.name} SHA-256 mismatch (expected {expected_ratchet[:12]}..., got {actual_ratchet[:12]}...)",
+        )
+
+    ok_git, git_msg = check_uncommitted_locked_files(eval_path, ratchet_path, cwd)
+    if not ok_git:
+        return False, git_msg
+
+    return True, actual_eval
+
+
 def get_head_info(cwd: Path) -> tuple[str, str]:
     sha_proc = run_git(["rev-parse", "--short=7", "HEAD"], cwd)
     sha = sha_proc.stdout.strip() if sha_proc.returncode == 0 else "unknown"
@@ -133,15 +255,109 @@ def get_head_info(cwd: Path) -> tuple[str, str]:
     return sha, msg
 
 
-def revert_head_commit(cwd: Path) -> tuple[bool, str]:
-    check_parent = run_git(["rev-parse", "--verify", "HEAD~1"], cwd)
-    if check_parent.returncode != 0:
-        return False, "cannot revert: HEAD~1 does not exist"
+def get_last_kept_commit(results_path: Path) -> str | None:
+    if not results_path.is_file():
+        return None
+    lines = [ln for ln in results_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+    if not lines:
+        return None
+    header = lines[0].split("\t")
+    col_idx = {name.strip(): idx for idx, name in enumerate(header)}
+    has_header = "status" in col_idx and "commit" in col_idx
+    data_lines = lines[1:] if has_header else lines
+
+    last_commit: str | None = None
+    for line in data_lines:
+        parts = line.split("\t")
+        if has_header:
+            commit_s = parts[col_idx["commit"]].strip() if col_idx["commit"] < len(parts) else ""
+            status = parts[col_idx["status"]].strip().lower() if col_idx["status"] < len(parts) else ""
+        else:
+            commit_s = parts[1].strip() if len(parts) > 1 else ""
+            status = parts[5].strip().lower() if len(parts) > 5 else ""
+        if status in ("baseline", "keep") and commit_s and commit_s.lower() != "unknown":
+            last_commit = commit_s
+    return last_commit
+
+
+def verify_safe_to_reset(
+    cwd: Path,
+    results_path: Path,
+    allow_branch: bool,
+) -> tuple[bool, str]:
+    status_proc = run_git(["status", "--porcelain", "--untracked-files=no"], cwd)
+    if status_proc.returncode != 0:
+        return False, "git status check failed"
+    if status_proc.stdout.strip():
+        return False, "working tree has dirty tracked files (refusing git reset)"
+
+    branch_proc = run_git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
+    if branch_proc.returncode != 0:
+        return False, "unable to determine current git branch"
+    branch = branch_proc.stdout.strip()
+    if not allow_branch and not branch.startswith("autoresearch/"):
+        return (
+            False,
+            f"branch '{branch}' does not start with 'autoresearch/' (pass --allow-branch to override)",
+        )
+
+    last_kept = get_last_kept_commit(results_path)
+    if not last_kept:
+        return False, "no baseline/keep commit recorded in results.tsv (refusing git reset)"
+
+    kept_proc = run_git(["rev-parse", "--verify", f"{last_kept}^{{commit}}"], cwd)
+    if kept_proc.returncode != 0:
+        return False, f"recorded commit '{last_kept}' not found in git history"
+    kept_full = kept_proc.stdout.strip()
+
+    head_proc = run_git(["rev-parse", "--verify", "HEAD^{commit}"], cwd)
+    if head_proc.returncode != 0:
+        return False, "HEAD commit missing"
+    head_full = head_proc.stdout.strip()
+
+    if head_full == kept_full:
+        return False, "HEAD is already the last kept/baseline commit (refusing to reset past it)"
+
+    parent_proc = run_git(["rev-parse", "--verify", "HEAD~1^{commit}"], cwd)
+    if parent_proc.returncode != 0:
+        return False, "HEAD~1 does not exist"
+    parent_full = parent_proc.stdout.strip()
+
+    if parent_full != kept_full:
+        return (
+            False,
+            f"HEAD~1 ({parent_full[:7]}) != last kept/baseline commit ({kept_full[:7]})",
+        )
+
+    return True, head_full
+
+
+def revert_head_commit(
+    cwd: Path,
+    results_path: Path,
+    allow_branch: bool,
+) -> tuple[bool, str]:
+    safe, info = verify_safe_to_reset(cwd, results_path, allow_branch)
+    if not safe:
+        return False, f"unsafe reset blocked: {info}"
+
+    head_full = info
+    short_sha = head_full[:7]
+    ts_ms = int(time.time() * 1000)
+    backup_ref = f"refs/autoresearch/backup-{ts_ms}-{short_sha}"
+    if run_git(["show-ref", "--verify", "--quiet", backup_ref], cwd).returncode == 0:
+        backup_ref = f"refs/autoresearch/backup-{ts_ms}-{os.getpid()}-{short_sha}"
+
+    ref_proc = run_git(["update-ref", backup_ref, head_full], cwd)
+    if ref_proc.returncode != 0:
+        err = sanitize_tsv(ref_proc.stderr or ref_proc.stdout or "git update-ref failed")
+        return False, f"backup ref failed: {err}"
+
     proc = run_git(["reset", "--hard", "HEAD~1"], cwd)
     if proc.returncode != 0:
         err = sanitize_tsv(proc.stderr or proc.stdout or "git reset failed")
         return False, err
-    return True, "reverted to HEAD~1"
+    return True, f"reverted to HEAD~1 (backup: {backup_ref})"
 
 
 def normalize_repo_rel_path(target_arg: str, cwd: Path, repo_root: Path) -> str:
@@ -378,9 +594,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to deterministic evaluator script (default: eval.py).",
     )
     parser.add_argument(
+        "--lock-file",
         "--hash-file",
-        default=DEFAULT_HASH_FILE,
-        help="Path to SHA-256 lock file for eval.py (default: .eval.sha256).",
+        dest="lock_file",
+        default="",
+        help="Path to SHA-256 lock file for eval.py + ratchet.py (default: ~/.cache/neonskill/locks/<repo-hash>.sha256).",
     )
     parser.add_argument(
         "--results",
@@ -414,7 +632,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--init-lock",
         action="store_true",
-        help="Write/update .eval.sha256 from current eval.py before running (or exit 0 if standalone).",
+        help="Write lock file from current eval.py + ratchet.py (refuses if baseline exists unless --force-relock).",
+    )
+    parser.add_argument(
+        "--force-relock",
+        action="store_true",
+        help="Allow --init-lock to overwrite an existing lock even when results.tsv already has a baseline row.",
+    )
+    parser.add_argument(
+        "--allow-branch",
+        action="store_true",
+        help="Allow running/resetting on branches not starting with autoresearch/.",
     )
     parser.add_argument(
         "--baseline",
@@ -452,14 +680,15 @@ def run_baseline_mode(
     args: argparse.Namespace,
     cwd: Path,
     eval_path: Path,
-    hash_file: Path,
+    ratchet_path: Path,
+    lock_file: Path,
     results_path: Path,
 ) -> int:
     if args.runs < 1:
         print("Error: --runs must be >= 1.", file=sys.stderr)
         return 2
 
-    ok_hash, hash_info = verify_eval_hash(eval_path, hash_file)
+    ok_hash, hash_info = verify_eval_hash(eval_path, ratchet_path, lock_file, cwd)
     if not ok_hash:
         print("STATUS: TAMPERED")
         print(f"FAIL_TRACE: {hash_info}")
@@ -503,7 +732,7 @@ def run_baseline_mode(
         trace=summary_trace,
     )
 
-    print(f"STATUS: BASELINE")
+    print("STATUS: BASELINE")
     print(f"BASELINE_MEDIAN: {med:.6f}")
     print(f"BASELINE_MEAN: {mean:.6f}")
     print(f"SIGMA: {sigma:.6f}")
@@ -517,7 +746,8 @@ def run_ratchet_mode(
     args: argparse.Namespace,
     cwd: Path,
     eval_path: Path,
-    hash_file: Path,
+    ratchet_path: Path,
+    lock_file: Path,
     results_path: Path,
 ) -> int:
     direction = normalize_direction(args.direction)
@@ -536,10 +766,10 @@ def run_ratchet_mode(
     commit_sha, commit_subject = get_head_info(cwd)
     description = args.note.strip() or commit_subject or "exp"
 
-    # Gate 1 (99): Verify eval.py SHA-256 lock BEFORE diff scope so eval tampering returns 99.
-    ok_hash, hash_info = verify_eval_hash(eval_path, hash_file)
+    # Gate 1 (99): Verify eval.py + ratchet.py SHA-256 lock and HEAD cleanliness.
+    ok_hash, hash_info = verify_eval_hash(eval_path, ratchet_path, lock_file, cwd)
     if not ok_hash:
-        reverted, rev_msg = revert_head_commit(cwd)
+        reverted, rev_msg = revert_head_commit(cwd, results_path, args.allow_branch)
         trace = f"TAMPERED: {hash_info}; {rev_msg}"
         append_results_row(results_path, round_num, commit_sha, None, None, sigma, "tampered", description, trace)
         print("STATUS: TAMPERED")
@@ -547,10 +777,19 @@ def run_ratchet_mode(
         print(f"FAIL_TRACE: {sanitize_tsv(trace)}")
         return EXIT_TAMPERED
 
+    # Pre-reset safety guard (95): never allow evaluation/reset on dirty tree, wrong branch, or unrecorded HEAD.
+    safe_reset, safe_info = verify_safe_to_reset(cwd, results_path, args.allow_branch)
+    if not safe_reset:
+        trace = f"UNSAFE RESET: {safe_info}"
+        print("STATUS: UNSAFE RESET")
+        print("REVERTED: no")
+        print(f"FAIL_TRACE: {sanitize_tsv(trace)}")
+        return EXIT_UNSAFE_RESET
+
     # Gate 2 (98): Verify HEAD~1..HEAD touches ONLY the single allowed target file.
     ok_scope, scope_info = check_diff_scope(args.target, cwd, repo_root)
     if not ok_scope:
-        reverted, rev_msg = revert_head_commit(cwd)
+        reverted, rev_msg = revert_head_commit(cwd, results_path, args.allow_branch)
         trace = f"OUT OF SCOPE: {scope_info}; {rev_msg}"
         append_results_row(results_path, round_num, commit_sha, None, None, sigma, "out_of_scope", description, trace)
         print("STATUS: OUT OF SCOPE")
@@ -561,7 +800,7 @@ def run_ratchet_mode(
     # Gate 3 (97) & Gate 4 (96): Run eval.py in isolated mode (`python3 -I`) with strict timeout.
     eval_status, metric, eval_trace = run_eval_isolated(eval_path, args.timeout, args.eval_arg, cwd)
     if eval_status == "timeout":
-        reverted, rev_msg = revert_head_commit(cwd)
+        reverted, rev_msg = revert_head_commit(cwd, results_path, args.allow_branch)
         trace = f"TIMEOUT: {eval_trace}; {rev_msg}"
         append_results_row(results_path, round_num, commit_sha, None, None, sigma, "timeout", description, trace)
         print("STATUS: TIMEOUT")
@@ -570,7 +809,7 @@ def run_ratchet_mode(
         return EXIT_TIMEOUT
 
     if eval_status != "ok" or metric is None:
-        reverted, rev_msg = revert_head_commit(cwd)
+        reverted, rev_msg = revert_head_commit(cwd, results_path, args.allow_branch)
         trace = f"GUARD FAIL: {eval_trace}; {rev_msg}"
         append_results_row(results_path, round_num, commit_sha, metric, None, sigma, "guard_fail", description, trace)
         print("STATUS: GUARD FAIL")
@@ -591,7 +830,7 @@ def run_ratchet_mode(
 
     reverted = False
     if outcome in ("near_miss", "discard"):
-        reverted, rev_msg = revert_head_commit(cwd)
+        reverted, rev_msg = revert_head_commit(cwd, results_path, args.allow_branch)
         if not reverted:
             eval_trace = f"{eval_trace}; revert_error={rev_msg}"
 
@@ -627,23 +866,30 @@ def main() -> int:
 
     cwd = Path.cwd()
     eval_path = Path(args.eval_file)
-    hash_file = Path(args.hash_file)
+    ratchet_path = resolve_ratchet_path(cwd)
+    lock_file = Path(args.lock_file).expanduser() if args.lock_file else default_lock_file(cwd)
     results_path = Path(args.results)
 
     if args.init_lock:
+        if has_baseline_in_results(results_path) and not args.force_relock:
+            print(
+                "STATUS: TAMPERED\nFAIL_TRACE: results.tsv already contains a baseline row; pass --force-relock to re-lock intentionally.",
+                file=sys.stderr,
+            )
+            return EXIT_TAMPERED
         try:
-            digest = write_lock_file(eval_path, hash_file)
+            eval_digest, ratchet_digest = write_lock_file(eval_path, ratchet_path, lock_file)
         except OSError as exc:
-            print(f"Error writing lock file {hash_file}: {exc}", file=sys.stderr)
+            print(f"Error writing lock file {lock_file}: {exc}", file=sys.stderr)
             return 2
-        print(f"LOCKED: {digest}  {eval_path.name} -> {hash_file}")
+        print(f"LOCKED: {eval_digest}  {eval_path.name} + {ratchet_digest[:12]}... {ratchet_path.name} -> {lock_file}")
         if not args.baseline:
             return 0
 
     if args.baseline:
-        return run_baseline_mode(args, cwd, eval_path, hash_file, results_path)
+        return run_baseline_mode(args, cwd, eval_path, ratchet_path, lock_file, results_path)
 
-    return run_ratchet_mode(args, cwd, eval_path, hash_file, results_path)
+    return run_ratchet_mode(args, cwd, eval_path, ratchet_path, lock_file, results_path)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ description: >-
   SPEC.md and DECISIONS.md, and runs tests/checks. Use after any worker reports
   done.
 commandExecutionPolicy: sandbox
+disallowedTools: Edit, Write, NotebookEdit
 ---
 
 # Role

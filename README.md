@@ -14,33 +14,39 @@ Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 
 | Mục tiêu | Lệnh `npx` (không cần clone) | Cài ở đâu |
 | :--- | :--- | :--- |
-| **Antigravity / T3 Code** | `npx github:thapld/neonskill` | `~/.gemini/config/{skills,agents,plugins}` |
+| **Antigravity / T3 Code** | `npx github:thapld/neonskill` | `~/.gemini/config/{skills,agents}` *(thêm `--with-eval-plugin` để cài `plugins/neon-eval`)* |
 | **Orca / Universal** | `npx github:thapld/neonskill --orca` | `~/.agents/{skills,agents}` |
 | **Claude Code** | `npx github:thapld/neonskill --claude` | `~/.claude/{skills,agents}` *(giữ nguyên `~/.claude/skills/synced/` & `~/.claude/plugins/`)* |
 | **Codex CLI / App** | `npx github:thapld/neonskill --codex` | `~/.codex/skills/` *(hoặc `$CODEX_HOME/skills`; bỏ qua `agents/` & `plugins/`; giữ nguyên `.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/`, SQLite)* |
 | **Cả 4 đích toàn cục** | `npx github:thapld/neonskill --target all` | Đồng bộ cả `~/.gemini/config`, `~/.agents`, `~/.claude`, `~/.codex` |
-| **Riêng 1 repo** | `npx github:thapld/neonskill --project [dir]` | `<dir>/.agents/{skills,agents,plugins}` |
-| **Kiểm tra phiên bản** | `npx --yes github:thapld/neonskill#main --check` | So sánh `.neonskill.json` với bản đóng gói & `main` |
-| **Cập nhật mọi nơi đã cài** | `npx --yes github:thapld/neonskill#main --update` | Tự dò mọi target đã cài (`--yes` + `#main` tránh cache `npx`) |
+| **Riêng 1 repo** | `npx github:thapld/neonskill --project [dir]` | `<dir>/.agents/{skills,agents}` *(thêm `--with-eval-plugin` nếu opt-in `neon-eval`)* |
+| **Kiểm tra phiên bản** | `npx --yes github:thapld/neonskill#main --check` | So sánh `.neonskill.json` với bản đóng gói & `main` *(exit `1` nếu cũ/legacy)* |
+| **Cập nhật mọi nơi đã cài** | `npx --yes github:thapld/neonskill#main --update` | Tự dò mọi target đã cài (`--yes` + `#main` tránh cache `npx`; giữ nguyên `neon-eval` nếu đã cài) |
+| **Tin cậy `Stop` hook repo** | `npx github:thapld/neonskill --trust-harness [dir]` | Lưu SHA-256 của `<dir>/team/harness.json` vào `~/.config/neonskill/trusted.json` |
 | **Đọc Guide / Cheatsheet** | `npx github:thapld/neonskill --guide` / `--cheatsheet` | In [docs/GUIDE.md](./docs/GUIDE.md) hoặc [docs/CHEATSHEET.md](./docs/CHEATSHEET.md) ra stdout |
 
 <details>
 <summary>Tùy chọn nâng cao & cài từ repo clone (<code>install.sh</code>)</summary>
 
 ```bash
-# Lọc thành phần / xem trước / gỡ cài đặt qua npx
+# Lọc thành phần / opt-in plugin / xem trước / gỡ cài đặt qua npx
 npx github:thapld/neonskill --list
 npx github:thapld/neonskill --only=neon-plan,neon-slice
+npx github:thapld/neonskill --with-eval-plugin          # opt-in cài plugins/neon-eval
+npx github:thapld/neonskill --without-eval-plugin       # opt-out / gỡ plugins/neon-eval
+npx github:thapld/neonskill --trust-harness .           # xác nhận SHA-256 cho team/harness.json
+npx github:thapld/neonskill --force                     # backup & thay thế verifier.md do user tạo sẵn
 npx github:thapld/neonskill --no-agents --no-plugins
 npx github:thapld/neonskill --dry-run --target all
-npx github:thapld/neonskill --uninstall --target all
+npx github:thapld/neonskill --uninstall --target all    # yêu cầu target rõ ràng hoặc --all-detected
 
-# Hoặc clone repo và dùng install.sh
+# Hoặc clone repo, chạy test & dùng install.sh
 git clone https://github.com/thapld/neonskill.git && cd neonskill
+npm test                        # chạy automated test suite (CLI, hook/ratchet/eval, skill lint)
 ./install.sh --target all       # hoặc --global | --orca | --claude | --codex | --project [repo-path]
 ./install.sh --symlink --global # symlink để phát triển local (giữ symlink khi --update)
-./install.sh --check            # kiểm tra đối chiếu .neonskill.json với package.json local
-./install.sh --update           # git pull --ff-only (trừ --no-pull) + cập nhật các target đã cài
+./install.sh --check            # kiểm tra đối chiếu .neonskill.json với package.json local (exit 1 nếu cũ)
+./install.sh --update           # git pull --ff-only (trừ --no-pull) + cập nhật + dọn orphan
 ```
 
 > **Mẹo cho Claude Code:** Thêm file `CLAUDE.md` đúng 1 dòng chứa `@AGENTS.md` ở gốc project để Claude Code dùng chung quy ước với Antigravity / T3 Code / Orca.  
@@ -102,6 +108,7 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.14.0`**: **Full Security, Safety, Cross-Skill & Test Suite Hardening**: (1) **`neon-eval` plugin strictly opt-in + trust-on-first-use**: chỉ cài với `--with-eval-plugin` (giữ nguyên khi `--update` nếu đã bật), mặc định tắt `neon-eval-stop-guard` trong `hooks.json`, `inject_lessons.py`/`log_failures.py` yêu cầu `"neonEval": true` trong `team/harness.json`, `inject_lessons.py` bọc `<untrusted_project_lessons>` qua `additionalContext`, `log_failures.py` kiểm tra kiểu `dict` + mở rộng redaction (AWS/Slack/PEM/`password=`) + giới hạn `~2 MB`, và `no_done_while_red.py` yêu cầu xác thực SHA-256 qua `--trust-harness` (`~/.config/neonskill/trusted.json`) + lưu state `exhausted` ở `~/.cache/neonskill/stop-guard/` + dọn process group khi timeout; (2) **Autoresearch & Golden Evals**: `ratchet.py` chặn `git reset --hard` không an toàn (`95 UNSAFE RESET`), tạo ref `refs/autoresearch/backup-*`, hash cả `eval.py` + `ratchet.py` ngoài repo + kiểm tra sạch `HEAD`, tách strategy sang untracked `strategy.md`, `eval.py` nạp `target.py` qua `load_local_module` + `EXPECTED_CHECKS`, `run_golden.py` tra trajectory theo `case_id` và tính case bị skip vào mẫu số; (3) **CLI / `install.sh` & Cross-Skill safety**: bảo vệ `verifier.md` thuộc về user (`--force` để backup & thay thế; `--uninstall` chỉ xóa file do `neonskill` quản lý), dọn orphan khi `--update`, yêu cầu target rõ ràng hoặc `--all-detected` khi `--uninstall`, `--check` thoát `1` khi outdated/legacy, đầy đủ cờ parity + `compare_semver` trong `install.sh`, khóa `^neon-[a-z0-9-]+$`, `disallowedTools: Edit, Write, NotebookEdit` trên `agents/verifier.md`, sửa mâu thuẫn read-only ở `SPEC_AUDIT.md`, `Create` pre-flight check trên `<base>`, giữ `.claude/`/`.cursor/`/`.windsurf/` ở `neon-cleanup`, check `isDraft` ở `neon-merge`, thêm `LICENSE` (MIT) và bộ `npm test` + GitHub Actions CI.
 - **`v2.13.0`**: Chuẩn hóa **2-layer blind audit** mà vẫn giữ gọn **11 skill + 1 agent**: (1) bắt buộc gắn nhãn **`Create` / `Modify` / `Delete`** trong `Files Touched` theo định dạng `` - `path/to/file` — Create|Modify|Delete `` (path đứng đầu làm token backtick đầu tiên; chỉ dùng glob cho output sinh tự động; `Create` là output dự kiến, không phải lỗi tham chiếu thiếu) xuyên suốt `neon-plan`, `neon-slice` (pre-flight check), `neon-fix` (allowlist sync), `neon-review` và `@verifier` (file tracked bị xóa thiếu nhãn `Delete` = Severity 2); (2) bổ sung Step `5.5` tùy chọn **Fresh-Eyes Spec Audit** (`SPEC_AUDIT.md` + `skills/neon-plan/references/spec-audit.md`, mặc định BẬT cho `neon-teamwork`/`/swarm` hoặc domain rủi ro cao, tối đa 1 re-audit với 1 subagent read-only độc lập chỉ nhận worker baseline + 4 kiểm tra *Paraphrase First / Zero-Decision Rule / Codebase Grounding / Build & Test Coverage*, fallback rõ ràng nếu host thiếu subagent); và (3) hướng dẫn dùng song song tùy chọn **Google EGM** trên Claude Code / Codex trong `docs/GUIDE.md`.
 - **`v2.12.1`**: Siết kiểm tra **`Files Touched` allowlist trên mọi path đổi** (committed, staged, unstaged **và** untracked — thay vì chỉ untracked) và chạy **ĐẦU TIÊN** trong `neon-review` & `@verifier` (ưu tiên `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` khi repo có), đồng thời bổ sung bước **Allowlist sync** cuối mỗi round `neon-fix` để cập nhật `Files Touched` + 1 dòng `DECISIONS.md` (hoặc revert; dừng hỏi nếu đụng Never-Touch / Autonomy Gate).
 - **`v2.12.0`**: Nâng cấp hardening cho chế độ opt-in **Autoresearch** trong `neon-eval` & `@verifier`: bổ sung **`ratchet.py`** thuần Python 3 stdlib (chạy đồng nhất macOS + Linux không cần GNU `timeout`/`sha256sum`, cưỡng chế 4 cổng anti-cheat `99 TAMPERED` / `98 OUT OF SCOPE` / `97 TIMEOUT` / `96 GUARD FAIL` với `python3 -I` + tự `git reset --hard HEAD~1`), chuẩn 3 dòng máy đọc cho **`eval.py`** (`METRIC:` / `GUARD:` / `FAIL_TRACE: ≤240 chars`, log chi tiết vào `run.log`), trạng thái **`near_miss`** (`0.4σ–1.0σ`) trong `results.tsv`, **5-seed noise floor (`Δ > 1σ`)** + **30s deliberate-fail smoke test**, **Outer Bilevel Meta-Loop** sau 5 lần miss liên tiếp (Tabu list + ghép cặp `near_miss` hoặc `/fork`, chỉ cập nhật mục `## ACTIVE STRATEGY` cuối `program.md` tránh 4 Cache Killers `K1`–`K4`), và giao thức **Blind `@verifier` Audit** (bỏ toàn bộ lời giải thích của builder, mặc định `REJECT` nếu thiếu bất kỳ bằng chứng raw nào).
@@ -120,10 +127,12 @@ git clone https://github.com/thapld/neonskill.git && cd neonskill
 
 ```text
 neonskill/
+├── LICENSE
 ├── package.json
 ├── bin/cli.mjs
 ├── install.sh
 ├── README.md
+├── .github/workflows/ci.yml
 ├── docs/
 │   ├── GUIDE.md
 │   └── CHEATSHEET.md
@@ -137,6 +146,10 @@ neonskill/
 │           ├── inject_lessons.py
 │           ├── log_failures.py
 │           └── no_done_while_red.py
+├── tests/
+│   ├── cli.test.mjs
+│   ├── skill-lint.mjs
+│   └── test_eval_scripts.py
 └── skills/
     ├── neon-cleanup/
     │   ├── SKILL.md
@@ -161,6 +174,7 @@ neonskill/
             ├── agents/
             ├── autoresearch/
             │   ├── program.md
+            │   ├── strategy.md
             │   ├── eval.py
             │   ├── ratchet.py
             │   └── results.tsv
@@ -168,3 +182,11 @@ neonskill/
             ├── hooks/
             └── team/
 ```
+
+---
+
+## Credits & Inspirations
+
+- [Google Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (Apache-2.0) — fresh-context spec audit & anti-drift inspection concepts (`SPEC_AUDIT.md`).
+- [Karpathy `autoresearch`](https://github.com/karpathy/autoresearch) — autonomous scalar optimization git-ratchet loop & simplicity discipline (`neon-eval` Autoresearch mode).
+- [Matt Pocock](https://github.com/mattpocock) — incremental vertical TDD slice discipline, public-seam assertions, and discovery-map planning patterns.

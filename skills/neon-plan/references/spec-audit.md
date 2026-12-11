@@ -1,6 +1,6 @@
 # Fresh-Eyes Spec Audit (`SPEC_AUDIT.md`) — Reference (`neon-plan` Step 5.5)
 
-*Inspired by Google's Elephant-Goldfish Model (Apache-2.0).*
+*Inspired by [Google's Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (Apache-2.0).*
 
 Pre-implementation cold-read check that catches ambiguity, hidden design gaps, and stale repo references in `<SPEC_PATH>` before workers write code.
 
@@ -27,7 +27,7 @@ Instruct the subagent to stay terse and evaluate only these 4 checks:
 
 ## 4. Output Format & Citation Rule
 
-Write **`<spec_dir>/SPEC_AUDIT.md`** (already inside the spec directory allowlisted by `neon-review`):
+Instruct the read-only auditor to **return** this exact Markdown in its reply (the **planner** writes **`<spec_dir>/SPEC_AUDIT.md`**, already inside the spec directory allowlisted by `neon-review`, so the auditor remains strictly read-only):
 ```markdown
 # Spec Audit: <SPEC_PATH>
 ## Paraphrase
@@ -40,4 +40,4 @@ Every **Blocker** or **Major** MUST carry a verifiable citation (`<SPEC_PATH>` h
 ## 5. Planner Triage & Hard Cap
 
 - Triage each finding as: **`PROPOSE FIX`** (edit `<SPEC_PATH>`), **`CONTEST`** (supply checkable repo/spec evidence; never contest a comprehension gap without clarifying `<SPEC_PATH>`), or **`ESCALATE`** (surface architectural trade-offs to the user at Step 6).
-- **Hard cap: max 1 re-audit** after applying fixes.
+- **Hard cap: max 1 re-audit** after applying fixes. If any **Blocker** remains after the 1 re-audit cap, it MUST be **`ESCALATE`**d to the user at Step 6 instead of proceeding silently.

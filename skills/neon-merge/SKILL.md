@@ -10,15 +10,17 @@ Land a verified PR or feature branch cleanly following `AGENTS.md` (or `NEON.md`
 1. **Pre-flight Safety & Approval Gate** *(treat merge, push, and branch/worktree deletion as high-impact actions)*:
    - Inspect `git worktree list`, current branch, `git status --untracked-files=all`, and target `<base>` branch (default `main`/`master` or user-specified).
    - Check `REVIEW.md` if present: **stop** if unresolved Severity 1–2 findings remain unless the user explicitly overrides.
-   - If a GitHub PR exists for the branch, inspect its state and checks first:
-     `gh pr view --json state,mergeStateStatus,statusCheckRollup`
+   - If a GitHub PR exists for the branch, inspect its state, draft status, and checks first:
+     `gh pr view --json state,isDraft,mergeStateStatus,statusCheckRollup`
+     If `isDraft` is `true`, ask for user confirmation within the Approval Gate below and run `gh pr ready <pr>` before merging.
    - **Dirty target-worktree guard**: inspect `git -C <main_worktree> status --untracked-files=all` **before** merging or pulling into the owner's main checkout:
      - If `<main_worktree>` has uncommitted edits **overlapping** files touched by `<branch>`, **STOP and ask** — never run `git reset --hard` or overwrite uncommitted local edits.
      - If `<main_worktree>` has only non-overlapping local changes (or is clean), use `git merge-tree --write-tree <base> <branch>` (when supported by git) to confirm a conflict-free merge before touching `<main_worktree>`.
    - **Approval gate**: confirm with the user before running remote actions (`gh pr merge`, `git push`) or deleting branches/worktrees, unless the user explicitly asked for the full merge + sync + cleanup in their prompt.
 2. **Merge Execution (GitHub PR or Local Git)**:
-   - Clean ephemeral untracked workflow state in the feature worktree (`REVIEW.md`, `HANDOFF.md`, `.scratch/` — never discard valuable unmerged user notes without confirming) so no stray files remain.
+   - Clean ephemeral untracked workflow state (`REVIEW.md`, `HANDOFF.md`) and exclude (never stage) `.scratch/` — only delete non-spec scratch files outside `.scratch/specs/` after confirming — so no stray files remain.
    - **GitHub PR path** *(merging an approved PR)*:
+     - If the PR is still a draft (`isDraft: true`), run `gh pr ready <pr>` first (with user confirmation).
      - Run `gh pr merge <pr> --squash` (or `--merge` / `--rebase` per repo convention). **Omit `--delete-branch`** while another worktree still holds `<branch>` (clean the local branch and worktree cleanly in Step 4).
      - Update local `<base>` in `<main_worktree>` (`git -C <main_worktree> pull --ff-only origin <base>`) if `<main_worktree>` is clean or non-overlapping.
    - **Local git merge path** *(merging without GitHub PR)*:
@@ -36,7 +38,7 @@ Land a verified PR or feature branch cleanly following `AGENTS.md` (or `NEON.md`
    - First verify every commit on `<branch>` is reachable from `<base>` (or confirmed merged via PR squash):
      `git -C <main_worktree> merge-base --is-ancestor <branch> <base>`
      **NEVER** force-delete (`git branch -D` or `--force`) unmerged work unless the user explicitly instructs you to discard it.
-   - **In Orca**:
+   - **In Orca** *(resolve `ORCA` as `${ORCA_CLI_COMMAND:-orca}` or `orca-dev`/`orca-ide`/`orca` per `neon-teamwork`)*:
      - Release any settled worker terminal if applicable: `ORCA orchestration worker-release --dispatch <id>`.
      - Remove the temporary Orca worktree using its explicit selector:
        `ORCA worktree rm --worktree "id:<repoId>::<worktreePath>" --delete-branch --json`

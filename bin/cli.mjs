@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +23,7 @@ const SUBCOMMANDS = new Set([
   "uninstall",
   "guide",
   "cheatsheet",
+  "trust-harness",
 ]);
 
 process.stdout.on("error", (err) => {
@@ -43,21 +45,25 @@ function getBundledVersion() {
 const BUNDLED_VERSION = getBundledVersion();
 
 function printUsage() {
-  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & neon-eval plugin for Antigravity, T3 Code, Orca, Claude Code & Codex
+  console.log(`neonskill v${BUNDLED_VERSION} — Install, update, check, or remove the 11 neon-* skills, @verifier agent & opt-in neon-eval plugin for Antigravity, T3 Code, Orca, Claude Code & Codex
 
 Usage:
-  npx github:thapld/neonskill                       Install globally for Antigravity/T3 Code (~/.gemini/config/{skills,agents,plugins})
+  npx github:thapld/neonskill                       Install globally for Antigravity/T3 Code (~/.gemini/config/{skills,agents})
   npx github:thapld/neonskill --orca                Install globally for Orca shared agents (~/.agents/{skills,agents})
   npx github:thapld/neonskill --claude              Install globally for Claude Code (~/.claude/{skills,agents})
   npx github:thapld/neonskill --codex               Install globally for Codex CLI / App (~/.codex/skills)
   npx github:thapld/neonskill --target <t>          Target: antigravity | orca | universal | claude | codex | all
-  npx github:thapld/neonskill --project [dir]       Install into <dir>/.agents/{skills,agents,plugins} (works in Antigravity, T3 Code & Orca)
+  npx github:thapld/neonskill --project [dir]       Install into <dir>/.agents/{skills,agents} (works in Antigravity, T3 Code & Orca)
+  npx github:thapld/neonskill --with-eval-plugin    Opt in to installing/updating plugins/neon-eval (Antigravity / --project)
+  npx github:thapld/neonskill --without-eval-plugin Opt out / remove plugins/neon-eval during install or update
+  npx github:thapld/neonskill --trust-harness [dir] Record SHA-256 trust for <dir>/team/harness.json in user trust store
   npx --yes github:thapld/neonskill#main --update   Auto-detect installed targets & update (use #main / --yes to bypass npx cache)
-  npx --yes github:thapld/neonskill#main --check    Check installed versions vs bundled & upstream main (read-only)
+  npx --yes github:thapld/neonskill#main --check    Check installed versions vs bundled & upstream main (exit 1 if outdated/legacy)
   npx github:thapld/neonskill --only neon-plan,...  Target only selected skills (skips agents/plugins to avoid partial wipes)
+  npx github:thapld/neonskill --force               Back up & replace existing user-owned agent files (or force downgrade on update)
   npx github:thapld/neonskill --no-agents           Install, update, or uninstall without touching agents/verifier.md
   npx github:thapld/neonskill --no-plugins          Install, update, or uninstall without touching plugins (e.g. neon-eval)
-  npx github:thapld/neonskill --uninstall           Remove installed neon-* skills, verifier.md & bundled plugins (unless --only/--no-*)
+  npx github:thapld/neonskill --uninstall --target <t>   Remove managed neon-* skills, managed agents & plugins (or --all-detected)
   npx github:thapld/neonskill --dry-run             Preview actions without writing or deleting files
   npx github:thapld/neonskill --guide               Print the full User Guide & Playbook (docs/GUIDE.md)
   npx github:thapld/neonskill --cheatsheet          Print the 1-page Quick Reference & Troubleshooting (docs/CHEATSHEET.md)
@@ -66,7 +72,7 @@ Usage:
   npx github:thapld/neonskill --help                Show this help
 
 Positional aliases:
-  install | update | check | uninstall | guide | cheatsheet
+  install | update | check | uninstall | guide | cheatsheet | trust-harness
 `);
 }
 
@@ -118,9 +124,33 @@ function pathExists(targetPath) {
   return Boolean(fs.lstatSync(targetPath, { throwIfNoEntry: false }));
 }
 
+function isSymlinkPath(targetPath) {
+  const st = fs.lstatSync(targetPath, { throwIfNoEntry: false });
+  return Boolean(st && st.isSymbolicLink());
+}
+
+function isInsideDir(baseDir, candidatePath) {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedCandidate = path.resolve(candidatePath);
+  const rel = path.relative(resolvedBase, resolvedCandidate);
+  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
 function shouldCopyPluginEntry(srcPath) {
   const base = path.basename(srcPath);
   return base !== "__pycache__" && base !== ".DS_Store" && !base.endsWith(".pyc");
+}
+
+function isSafeManagedSkillName(name) {
+  return typeof name === "string" && /^neon-[a-z0-9-]+$/.test(name);
+}
+
+function isSafeManagedAgentName(name) {
+  return typeof name === "string" && /^[a-z0-9-]+\.md$/.test(name);
+}
+
+function isSafeManagedPluginName(name) {
+  return typeof name === "string" && /^neon-[a-z0-9-]+$/.test(name);
 }
 
 function getInstalledNeonSkills(skillsDir, availableSkills = getAvailableSkills()) {
@@ -150,27 +180,27 @@ function readMeta(skillsDir) {
   try {
     const raw = fs.readFileSync(metaPath, "utf8");
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : null;
   } catch {
     return null;
   }
 }
 
-function writeMeta(
+function writeMetaExplicit(
   skillsDir,
-  agentsDir,
-  pluginsDir,
-  availableSkills,
-  availableAgents,
-  availablePlugins,
+  managedSkills,
+  managedAgents,
+  managedPlugins,
   version = BUNDLED_VERSION
 ) {
   const metaPath = path.join(skillsDir, META_FILENAME);
   const payload = {
     version,
-    skills: getInstalledNeonSkills(skillsDir, availableSkills),
-    agents: getInstalledAgents(agentsDir, availableAgents),
-    plugins: getInstalledPlugins(pluginsDir, availablePlugins),
+    skills: [...new Set(managedSkills.filter(isSafeManagedSkillName))].sort(),
+    agents: [...new Set(managedAgents.filter(isSafeManagedAgentName))].sort(),
+    plugins: [...new Set(managedPlugins.filter(isSafeManagedPluginName))].sort(),
     updatedAt: new Date().toISOString(),
   };
   fs.writeFileSync(metaPath, JSON.stringify(payload, null, 2) + "\n", "utf8");
@@ -237,6 +267,7 @@ function compareSemver(a, b) {
 }
 
 async function fetchUpstreamVersion(timeoutMs = 4000) {
+  if (process.env.NEONSKILL_OFFLINE_CHECK === "1") return null;
   try {
     const res = await fetch(UPSTREAM_PACKAGE_URL, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -255,24 +286,136 @@ function getCodexHome() {
   return envHome ? path.resolve(envHome) : path.join(os.homedir(), ".codex");
 }
 
-function isSafeManagedSkillName(name) {
-  return (
-    typeof name === "string" &&
-    name.length > 0 &&
-    !name.startsWith(".") &&
-    !name.includes("/") &&
-    !name.includes("\\") &&
-    name !== ".."
-  );
+function getTrustFilePath() {
+  const envTrust = (process.env.NEON_EVAL_TRUST_FILE || "").trim();
+  return envTrust
+    ? path.resolve(envTrust)
+    : path.join(os.homedir(), ".config", "neonskill", "trusted.json");
+}
+
+function runTrustHarness(repoDirInput, dryRun) {
+  const resolvedRepo = fs.existsSync(repoDirInput)
+    ? fs.realpathSync(repoDirInput)
+    : path.resolve(repoDirInput);
+  const harnessPath = path.join(resolvedRepo, "team", "harness.json");
+  if (isSymlinkPath(harnessPath) || !fs.existsSync(harnessPath)) {
+    console.error(`Error: missing or symlinked harness file: ${harnessPath}`);
+    process.exit(1);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(harnessPath, "utf8"));
+  } catch (err) {
+    console.error(
+      `Error: invalid JSON in ${harnessPath}: ${err instanceof Error ? err.message : String(err)}`
+    );
+    process.exit(1);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    console.error(`Error: ${harnessPath} must contain a JSON object.`);
+    process.exit(1);
+  }
+
+  const digest = crypto
+    .createHash("sha256")
+    .update(fs.readFileSync(harnessPath))
+    .digest("hex");
+  const trustFile = getTrustFilePath();
+  if (isSymlinkPath(trustFile)) {
+    console.error(`Error: refusing to write symlinked trust file: ${trustFile}`);
+    process.exit(1);
+  }
+
+  if (dryRun) {
+    console.log(
+      `[dry-run] Would trust ${harnessPath} (sha256=${digest}) -> ${trustFile}`
+    );
+    return;
+  }
+
+  let data = {};
+  if (fs.existsSync(trustFile)) {
+    try {
+      const existing = JSON.parse(fs.readFileSync(trustFile, "utf8"));
+      if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+        data = existing;
+      }
+    } catch {
+      data = {};
+    }
+  }
+
+  data[resolvedRepo] = {
+    sha256: digest,
+    harness: harnessPath,
+    updatedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+  };
+
+  const trustDir = path.dirname(trustFile);
+  fs.mkdirSync(trustDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(trustDir, 0o700);
+  fs.writeFileSync(trustFile, JSON.stringify(data, null, 2) + "\n", {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  fs.chmodSync(trustFile, 0o600);
+  console.log(`Trusted ${harnessPath} (sha256=${digest}) -> ${trustFile}`);
 }
 
 function getUninstallSkills(skillsDir, selectedSkills, onlyList) {
   if (onlyList) return onlyList;
   const meta = readMeta(skillsDir);
   if (meta && Array.isArray(meta.skills)) {
-    return [...new Set(meta.skills.filter(isSafeManagedSkillName))].sort();
+    const safe = [];
+    for (const s of meta.skills) {
+      if (isSafeManagedSkillName(s)) {
+        safe.push(s);
+      } else {
+        console.error(
+          `Warning: ignoring unsafe or non-managed skill entry in ${META_FILENAME}: ${String(s)}`
+        );
+      }
+    }
+    return [...new Set(safe)].sort();
   }
   return selectedSkills;
+}
+
+function getUninstallAgents(skillsDir) {
+  const meta = readMeta(skillsDir);
+  if (meta && Array.isArray(meta.agents)) {
+    const safe = [];
+    for (const a of meta.agents) {
+      if (isSafeManagedAgentName(a)) {
+        safe.push(a);
+      } else {
+        console.error(
+          `Warning: ignoring unsafe agent entry in ${META_FILENAME}: ${String(a)}`
+        );
+      }
+    }
+    return [...new Set(safe)].sort();
+  }
+  // Never blindly delete user-owned verifier.md when .neonskill.json is absent.
+  return [];
+}
+
+function getUninstallPlugins(skillsDir, availablePlugins) {
+  const meta = readMeta(skillsDir);
+  if (meta && Array.isArray(meta.plugins)) {
+    const safe = [];
+    for (const p of meta.plugins) {
+      if (isSafeManagedPluginName(p)) {
+        safe.push(p);
+      } else {
+        console.error(
+          `Warning: ignoring unsafe plugin entry in ${META_FILENAME}: ${String(p)}`
+        );
+      }
+    }
+    return [...new Set(safe)].sort();
+  }
+  return availablePlugins;
 }
 
 function isTargetInstalled(t, availablePlugins) {
@@ -438,6 +581,8 @@ async function runCheck(
   } else {
     console.log(`All installed targets are at v${latestVersion}.`);
   }
+
+  return hasOutdatedOrLegacy ? 1 : 0;
 }
 
 async function main() {
@@ -446,9 +591,16 @@ async function main() {
   let mode = "global";
   let target = "antigravity";
   let hasExplicitTarget = false;
+  let sawGlobalTargetFlag = false;
+  let sawProjectFlag = false;
+  let allDetected = false;
   let projectDir = process.cwd();
   let projectExplicit = false;
+  let trustDir = process.cwd();
   let dryRun = false;
+  let force = false;
+  let withEvalPlugin = false;
+  let withoutEvalPlugin = false;
   let skipAgents = false;
   let skipPlugins = false;
   let onlyList = null;
@@ -483,21 +635,54 @@ async function main() {
       action = "check";
     } else if (arg === "--uninstall" || arg === "uninstall") {
       action = "uninstall";
+    } else if (arg === "--trust-harness" || arg === "trust-harness") {
+      action = "trust-harness";
+      const next = args[i + 1];
+      if (
+        next &&
+        !next.startsWith("-") &&
+        (!SUBCOMMANDS.has(next) || fs.existsSync(path.resolve(next)))
+      ) {
+        trustDir = path.resolve(next);
+        i++;
+      } else {
+        trustDir = process.cwd();
+      }
+    } else if (arg.startsWith("--trust-harness=")) {
+      action = "trust-harness";
+      const val = arg.slice("--trust-harness=".length);
+      trustDir = path.resolve(val || ".");
     } else if (arg === "--global" || arg === "-g") {
       mode = "global";
       hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
+    } else if (arg === "--antigravity") {
+      mode = "global";
+      target = "antigravity";
+      hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
     } else if (arg === "--orca") {
       mode = "global";
       target = "orca";
       hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
     } else if (arg === "--claude") {
       mode = "global";
       target = "claude";
       hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
     } else if (arg === "--codex") {
       mode = "global";
       target = "codex";
       hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
+    } else if (arg === "--all") {
+      mode = "global";
+      target = "all";
+      hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
+    } else if (arg === "--all-detected") {
+      allDetected = true;
     } else if (arg === "--target" || arg === "-t") {
       const val = args[i + 1];
       if (!val || val.startsWith("-")) {
@@ -507,14 +692,19 @@ async function main() {
         process.exit(1);
       }
       target = normalizeTarget(val);
+      mode = "global";
       hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
       i++;
     } else if (arg.startsWith("--target=")) {
       target = normalizeTarget(arg.slice("--target=".length));
+      mode = "global";
       hasExplicitTarget = true;
+      sawGlobalTargetFlag = true;
     } else if (arg === "--project" || arg === "-p") {
       mode = "project";
       hasExplicitTarget = true;
+      sawProjectFlag = true;
       const next = args[i + 1];
       if (
         next &&
@@ -530,6 +720,7 @@ async function main() {
     } else if (arg.startsWith("--project=")) {
       mode = "project";
       hasExplicitTarget = true;
+      sawProjectFlag = true;
       const val = arg.slice("--project=".length);
       projectDir = path.resolve(val || ".");
       projectExplicit = Boolean(val);
@@ -545,6 +736,14 @@ async function main() {
       i++;
     } else if (arg.startsWith("--only=")) {
       onlyList = parseOnlyValue(arg.slice("--only=".length));
+    } else if (arg === "--with-eval-plugin") {
+      withEvalPlugin = true;
+      withoutEvalPlugin = false;
+    } else if (arg === "--without-eval-plugin") {
+      withoutEvalPlugin = true;
+      withEvalPlugin = false;
+    } else if (arg === "--force" || arg === "-f") {
+      force = true;
     } else if (arg === "--no-agents") {
       skipAgents = true;
     } else if (arg === "--no-plugins") {
@@ -556,6 +755,32 @@ async function main() {
       printUsage();
       process.exit(1);
     }
+  }
+
+  if (action === "trust-harness") {
+    runTrustHarness(trustDir, dryRun);
+    return;
+  }
+
+  if (sawProjectFlag && sawGlobalTargetFlag) {
+    console.error(
+      "Error: --project cannot be combined with global target flags (--global, --antigravity, --orca, --claude, --codex, --all, --target)."
+    );
+    process.exit(1);
+  }
+
+  if (allDetected && hasExplicitTarget) {
+    console.error(
+      "Error: --all-detected cannot be combined with explicit target flags (--project, --target, etc.)."
+    );
+    process.exit(1);
+  }
+
+  if (withEvalPlugin && skipPlugins) {
+    console.error(
+      "Error: --with-eval-plugin cannot be combined with --no-plugins."
+    );
+    process.exit(1);
   }
 
   const availableSkills = getAvailableSkills();
@@ -602,17 +827,44 @@ async function main() {
           projectTarget,
         ]);
 
-    await runCheck(
+    const exitCode = await runCheck(
       checkTargets,
       availableSkills,
       availableAgents,
       availablePlugins
     );
+    process.exitCode = exitCode;
     return;
   }
 
+  if (action === "uninstall" && !hasExplicitTarget && !allDetected) {
+    const candidates = deduplicateTargets([
+      antigravityTarget,
+      orcaTarget,
+      claudeTarget,
+      codexTarget,
+      projectTarget,
+    ]);
+    const detected = candidates.filter((t) =>
+      isTargetInstalled(t, availablePlugins)
+    );
+    console.error(
+      "Error: --uninstall requires an explicit target (--target <t>, --antigravity, --orca, --claude, --codex, --all, --project [dir], or --all-detected)."
+    );
+    if (detected.length > 0) {
+      console.error("Detected installations:");
+      for (const d of detected) {
+        console.error(`  - ${d.label}: ${d.skillsDir}`);
+      }
+    }
+    process.exit(1);
+  }
+
   let destTargets;
-  if ((action === "update" || action === "uninstall") && !hasExplicitTarget) {
+  if (
+    (action === "update" && !hasExplicitTarget) ||
+    (action === "uninstall" && allDetected)
+  ) {
     const candidates = deduplicateTargets([
       antigravityTarget,
       orcaTarget,
@@ -650,6 +902,7 @@ async function main() {
     const targetMode = targetInfo.mode || mode;
     const manageAgents = manageAgentsBase && Boolean(agentsDir);
     const managePlugins = managePluginsBase && Boolean(pluginsDir);
+    const prevMeta = readMeta(skillsDir);
 
     if (action === "uninstall") {
       const skillsToRemove = getUninstallSkills(
@@ -661,7 +914,15 @@ async function main() {
         `${dryRun ? "[dry-run] " : ""}Removing ${skillsToRemove.length} skill(s) (${targetMode}) from ${skillsDir}`
       );
       for (const name of skillsToRemove) {
+        if (!isSafeManagedSkillName(name)) {
+          console.error(`  skip (unsafe skill name) ${name}`);
+          continue;
+        }
         const dst = path.join(skillsDir, name);
+        if (!isInsideDir(skillsDir, dst)) {
+          console.error(`  skip (outside skillsDir) ${name}`);
+          continue;
+        }
         if (!pathExists(dst)) {
           console.log(`  skip (not installed) ${name}`);
         } else if (dryRun) {
@@ -673,11 +934,21 @@ async function main() {
       }
 
       if (manageAgents) {
+        const agentsToRemove = getUninstallAgents(skillsDir);
         console.log(
-          `${dryRun ? "[dry-run] " : ""}Removing ${availableAgents.length} agent(s) (${targetMode}) from ${agentsDir}`
+          `${dryRun ? "[dry-run] " : ""}Removing ${agentsToRemove.length} managed agent(s) (${targetMode}) from ${agentsDir}`
         );
         for (const file of availableAgents) {
           const dst = path.join(agentsDir, file);
+          if (!agentsToRemove.includes(file)) {
+            if (pathExists(dst)) {
+              console.log(
+                `  skip (not managed by neonskill in ${META_FILENAME}) ${file} -> ${dst}`
+              );
+            }
+            continue;
+          }
+          if (!isInsideDir(agentsDir, dst)) continue;
           if (!pathExists(dst)) {
             console.log(`  skip (not installed) ${file}`);
           } else if (dryRun) {
@@ -687,14 +958,30 @@ async function main() {
             console.log(`  removed ${file} -> ${dst}`);
           }
         }
+        for (const file of agentsToRemove) {
+          if (availableAgents.includes(file)) continue;
+          if (!isSafeManagedAgentName(file)) continue;
+          const dst = path.join(agentsDir, file);
+          if (!isInsideDir(agentsDir, dst)) continue;
+          if (!pathExists(dst)) continue;
+          if (dryRun) {
+            console.log(`  would remove ${file} -> ${dst}`);
+          } else {
+            fs.rmSync(dst, { force: true });
+            console.log(`  removed ${file} -> ${dst}`);
+          }
+        }
       }
 
       if (managePlugins) {
+        const pluginsToRemove = getUninstallPlugins(skillsDir, availablePlugins);
         console.log(
-          `${dryRun ? "[dry-run] " : ""}Removing ${availablePlugins.length} plugin(s) (${targetMode}) from ${pluginsDir}`
+          `${dryRun ? "[dry-run] " : ""}Removing ${pluginsToRemove.length} plugin(s) (${targetMode}) from ${pluginsDir}`
         );
-        for (const name of availablePlugins) {
+        for (const name of pluginsToRemove) {
+          if (!isSafeManagedPluginName(name)) continue;
           const dst = path.join(pluginsDir, name);
+          if (!isInsideDir(pluginsDir, dst)) continue;
           if (!pathExists(dst)) {
             console.log(`  skip (not installed) ${name}`);
           } else if (dryRun) {
@@ -708,11 +995,15 @@ async function main() {
 
       const metaPath = path.join(skillsDir, META_FILENAME);
       if (pathExists(metaPath)) {
-        const remainingSkills = getInstalledNeonSkills(
-          skillsDir,
-          availableSkills
-        ).filter((name) => !(dryRun && skillsToRemove.includes(name)));
-        if (!onlyList || remainingSkills.length === 0) {
+        const prevManagedSkills = Array.isArray(prevMeta?.skills)
+          ? prevMeta.skills.filter(isSafeManagedSkillName)
+          : [];
+        const remainingManagedSkills = prevManagedSkills.filter(
+          (name) =>
+            !skillsToRemove.includes(name) &&
+            pathExists(path.join(skillsDir, name))
+        );
+        if (!onlyList || remainingManagedSkills.length === 0) {
           if (dryRun) {
             console.log(`  would remove ${META_FILENAME} -> ${metaPath}`);
           } else {
@@ -720,20 +1011,57 @@ async function main() {
             console.log(`  removed ${META_FILENAME} -> ${metaPath}`);
           }
         } else if (!dryRun) {
-          const prevMeta = readMeta(skillsDir);
-          writeMeta(
+          const remainingAgents = Array.isArray(prevMeta?.agents)
+            ? prevMeta.agents.filter(
+                (f) =>
+                  isSafeManagedAgentName(f) &&
+                  agentsDir &&
+                  pathExists(path.join(agentsDir, f))
+              )
+            : [];
+          const remainingPlugins = Array.isArray(prevMeta?.plugins)
+            ? prevMeta.plugins.filter(
+                (p) =>
+                  isSafeManagedPluginName(p) &&
+                  pluginsDir &&
+                  pathExists(path.join(pluginsDir, p))
+              )
+            : [];
+          writeMetaExplicit(
             skillsDir,
-            agentsDir,
-            pluginsDir,
-            availableSkills,
-            availableAgents,
-            availablePlugins,
+            remainingManagedSkills,
+            remainingAgents,
+            remainingPlugins,
             prevMeta?.version || BUNDLED_VERSION
           );
           console.log(`  updated ${META_FILENAME} -> ${metaPath}`);
         }
       }
     } else {
+      if (
+        action === "update" &&
+        prevMeta?.version &&
+        !force
+      ) {
+        const cmp = compareSemver(prevMeta.version, BUNDLED_VERSION);
+        if (cmp !== null && cmp > 0) {
+          console.warn(
+            `Warning: ${skillsDir} is at newer version v${prevMeta.version} (> bundled v${BUNDLED_VERSION}); skipping downgrade (pass --force to overwrite).`
+          );
+          continue;
+        }
+      }
+
+      const prevManagedSkills = Array.isArray(prevMeta?.skills)
+        ? prevMeta.skills
+        : [];
+      const prevManagedAgents = Array.isArray(prevMeta?.agents)
+        ? prevMeta.agents
+        : [];
+      const prevManagedPlugins = Array.isArray(prevMeta?.plugins)
+        ? prevMeta.plugins
+        : [];
+
       const verb = action === "update" ? "Updating" : "Installing";
       const doneVerb = action === "update" ? "updated" : "installed";
       const wouldVerb = action === "update" ? "would update" : "would install";
@@ -759,6 +1087,29 @@ async function main() {
         }
       }
 
+      if (action === "update" && !onlyList && prevManagedSkills.length > 0) {
+        const orphans = [...new Set(prevManagedSkills)].filter(
+          (name) => !selectedSkills.includes(name)
+        );
+        for (const name of orphans) {
+          if (!isSafeManagedSkillName(name)) {
+            console.error(
+              `  skip orphan cleanup (unsafe or non-neon skill name) ${name}`
+            );
+            continue;
+          }
+          const dst = path.join(skillsDir, name);
+          if (!isInsideDir(skillsDir, dst) || !pathExists(dst)) continue;
+          if (dryRun) {
+            console.log(`  would remove orphan skill ${name} -> ${dst}`);
+          } else {
+            fs.rmSync(dst, { recursive: true, force: true });
+            console.log(`  removed orphan skill ${name} -> ${dst}`);
+          }
+        }
+      }
+
+      const nextManagedAgents = [];
       if (manageAgents) {
         console.log(
           `${dryRun ? "[dry-run] " : ""}${verb} ${availableAgents.length} agent(s) (${targetMode}) -> ${agentsDir}`
@@ -769,6 +1120,34 @@ async function main() {
         for (const file of availableAgents) {
           const src = path.join(AGENTS_SRC, file);
           const dst = path.join(agentsDir, file);
+          const alreadyExists = pathExists(dst);
+          const managedBefore = prevManagedAgents.includes(file);
+
+          if (alreadyExists && !managedBefore && !force) {
+            console.warn(
+              `  warning: skipped ${file} -> ${dst} (existing user-owned file not managed in ${META_FILENAME}; pass --force to back up and replace)`
+            );
+            continue;
+          }
+
+          if (alreadyExists && !managedBefore && force) {
+            const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+            const backupPath = `${dst}.bak-${stamp}`;
+            if (dryRun) {
+              console.log(
+                `  would back up ${file} -> ${backupPath} and replace -> ${dst}`
+              );
+            } else {
+              fs.renameSync(dst, backupPath);
+              fs.copyFileSync(src, dst);
+              console.log(
+                `  backed up ${file} -> ${backupPath} and ${doneVerb} -> ${dst}`
+              );
+            }
+            nextManagedAgents.push(file);
+            continue;
+          }
+
           if (dryRun) {
             console.log(`  ${wouldVerb} ${file} -> ${dst}`);
           } else {
@@ -776,32 +1155,136 @@ async function main() {
             fs.copyFileSync(src, dst);
             console.log(`  ${doneVerb} ${file} -> ${dst}`);
           }
+          nextManagedAgents.push(file);
         }
-      }
 
-      if (managePlugins) {
-        console.log(
-          `${dryRun ? "[dry-run] " : ""}${verb} ${availablePlugins.length} plugin(s) (${targetMode}) -> ${pluginsDir}`
-        );
-        if (!dryRun) {
-          fs.mkdirSync(pluginsDir, { recursive: true });
+        if (action === "update" && prevManagedAgents.length > 0) {
+          const orphanAgents = [...new Set(prevManagedAgents)].filter(
+            (file) => !availableAgents.includes(file)
+          );
+          for (const file of orphanAgents) {
+            if (!isSafeManagedAgentName(file)) continue;
+            const dst = path.join(agentsDir, file);
+            if (!isInsideDir(agentsDir, dst) || !pathExists(dst)) continue;
+            if (dryRun) {
+              console.log(`  would remove orphan agent ${file} -> ${dst}`);
+            } else {
+              fs.rmSync(dst, { force: true });
+              console.log(`  removed orphan agent ${file} -> ${dst}`);
+            }
+          }
         }
-        for (const name of availablePlugins) {
-          const src = path.join(PLUGINS_SRC, name);
-          const dst = path.join(pluginsDir, name);
-          if (dryRun) {
-            console.log(`  ${wouldVerb} ${name} -> ${dst}`);
-          } else {
-            fs.rmSync(dst, { recursive: true, force: true });
-            fs.cpSync(src, dst, {
-              recursive: true,
-              force: true,
-              filter: shouldCopyPluginEntry,
-            });
-            console.log(`  ${doneVerb} ${name} -> ${dst}`);
+      } else if (agentsDir) {
+        for (const file of prevManagedAgents) {
+          if (
+            isSafeManagedAgentName(file) &&
+            pathExists(path.join(agentsDir, file))
+          ) {
+            nextManagedAgents.push(file);
           }
         }
       }
+
+      const nextManagedPlugins = [];
+      if (managePlugins) {
+        const selectedPlugins = availablePlugins.filter((name) => {
+          if (withoutEvalPlugin && name === "neon-eval") return false;
+          if (name === "neon-eval") {
+            return (
+              withEvalPlugin ||
+              (action === "update" && prevManagedPlugins.includes("neon-eval"))
+            );
+          }
+          return true;
+        });
+
+        if (withoutEvalPlugin) {
+          const dst = path.join(pluginsDir, "neon-eval");
+          if (
+            isInsideDir(pluginsDir, dst) &&
+            pathExists(dst) &&
+            (prevManagedPlugins.includes("neon-eval") || pathExists(dst))
+          ) {
+            if (dryRun) {
+              console.log(`  would remove neon-eval (--without-eval-plugin) -> ${dst}`);
+            } else {
+              fs.rmSync(dst, { recursive: true, force: true });
+              console.log(`  removed neon-eval (--without-eval-plugin) -> ${dst}`);
+            }
+          }
+        } else if (
+          availablePlugins.includes("neon-eval") &&
+          !selectedPlugins.includes("neon-eval")
+        ) {
+          console.log(
+            `  skip opt-in plugin neon-eval (pass --with-eval-plugin to install)`
+          );
+        }
+
+        if (selectedPlugins.length > 0) {
+          console.log(
+            `${dryRun ? "[dry-run] " : ""}${verb} ${selectedPlugins.length} plugin(s) (${targetMode}) -> ${pluginsDir}`
+          );
+          if (!dryRun) {
+            fs.mkdirSync(pluginsDir, { recursive: true });
+          }
+          for (const name of selectedPlugins) {
+            const src = path.join(PLUGINS_SRC, name);
+            const dst = path.join(pluginsDir, name);
+            if (dryRun) {
+              console.log(`  ${wouldVerb} ${name} -> ${dst}`);
+            } else {
+              fs.rmSync(dst, { recursive: true, force: true });
+              fs.cpSync(src, dst, {
+                recursive: true,
+                force: true,
+                filter: shouldCopyPluginEntry,
+              });
+              console.log(`  ${doneVerb} ${name} -> ${dst}`);
+            }
+            nextManagedPlugins.push(name);
+          }
+        }
+
+        if (action === "update" && prevManagedPlugins.length > 0) {
+          const orphanPlugins = [...new Set(prevManagedPlugins)].filter(
+            (name) => !availablePlugins.includes(name)
+          );
+          for (const name of orphanPlugins) {
+            if (!isSafeManagedPluginName(name)) continue;
+            const dst = path.join(pluginsDir, name);
+            if (!isInsideDir(pluginsDir, dst) || !pathExists(dst)) continue;
+            if (dryRun) {
+              console.log(`  would remove orphan plugin ${name} -> ${dst}`);
+            } else {
+              fs.rmSync(dst, { recursive: true, force: true });
+              console.log(`  removed orphan plugin ${name} -> ${dst}`);
+            }
+          }
+        }
+      } else if (pluginsDir) {
+        for (const name of prevManagedPlugins) {
+          if (
+            isSafeManagedPluginName(name) &&
+            pathExists(path.join(pluginsDir, name))
+          ) {
+            nextManagedPlugins.push(name);
+          }
+        }
+      }
+
+      const nextManagedSkills = onlyList
+        ? [
+            ...new Set([
+              ...prevManagedSkills.filter(
+                (s) =>
+                  isSafeManagedSkillName(s) &&
+                  pathExists(path.join(skillsDir, s))
+              ),
+              ...selectedSkills,
+            ]),
+          ]
+        : selectedSkills;
 
       const metaPath = path.join(skillsDir, META_FILENAME);
       if (dryRun) {
@@ -809,13 +1292,11 @@ async function main() {
           `  would write ${META_FILENAME} (v${BUNDLED_VERSION}) -> ${metaPath}`
         );
       } else {
-        writeMeta(
+        writeMetaExplicit(
           skillsDir,
-          agentsDir,
-          pluginsDir,
-          availableSkills,
-          availableAgents,
-          availablePlugins,
+          nextManagedSkills,
+          nextManagedAgents,
+          nextManagedPlugins,
           BUNDLED_VERSION
         );
         console.log(
@@ -844,7 +1325,7 @@ async function main() {
       ? "Dry-run complete. No files were written or deleted."
       : action === "uninstall"
         ? "Uninstall complete."
-        : `Done (v${BUNDLED_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, Claude Code, or Codex to load the updated skills, @verifier agent & neon-eval plugin.`
+        : `Done (v${BUNDLED_VERSION}). Open a new thread/session in Antigravity, T3 Code, Orca, Claude Code, or Codex to load the updated skills & @verifier agent.`
   );
 }
 

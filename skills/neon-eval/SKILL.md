@@ -9,18 +9,18 @@ Set up and operate an opt-in continuous-improvement harness around `neonskill` (
 
 ## 0. Built-In Antigravity Plugin vs. Per-Repo Opt-In Gate (Mandatory)
 
-Installing `neonskill` now ships the **`neon-eval` Antigravity Plugin** automatically at `~/.gemini/config/plugins/neon-eval/hooks.json` (and `<project>/.agents/plugins/neon-eval/hooks.json` with `--project`, unless `--no-plugins` is passed).
+The **`neon-eval` Antigravity Plugin** (`plugins/neon-eval/hooks.json`, with `neon-eval-stop-guard` disabled by default) is strictly **opt-in**: pass **`--with-eval-plugin`** when installing into `~/.gemini/config/plugins/neon-eval/` (or `<project>/.agents/plugins/neon-eval/` with `--project`). On `--update`, `neon-eval` is updated only if `--with-eval-plugin` is passed or `neon-eval` is already recorded in `.neonskill.json` (pass `--without-eval-plugin` to remove it).
 
-- **Zero overhead in regular repos**: all 3 plugin hooks inspect the active repo via `stdin` (`workspacePaths[0]` / `cwd`) and emit `{}` immediately without creating any files when `team/` does not exist.
+- **Zero overhead in regular repos**: all 3 plugin hooks inspect the active repo via `stdin` (`workspacePaths[0]` / `cwd`) and emit `{}` immediately without creating any files unless `<repo>/team/harness.json` explicitly sets `"neonEval": true`.
 - **Automatic activation on opt-in**:
-  - Adding `team/` + `team/lessons.md` activates `SessionStart` (`inject_lessons.py`) and `PostToolUse` (`log_failures.py`).
-  - Adding `team/harness.json` with `{"fastTestCmd": "<fast unit cmd>", "stopHook": true}` activates the `Stop` guard (`no_done_while_red.py`). If `team/harness.json` is missing, `stopHook` is `false`/missing, or `fastTestCmd` is empty (and `NEON_TEST_CMD` is unset), `no_done_while_red.py` emits `{}` without running any command.
+  - Adding `team/harness.json` with `"neonEval": true` + `team/lessons.md` activates `SessionStart` (`inject_lessons.py`, returning `<untrusted_project_lessons>` via `additionalContext`) and `PostToolUse` (`log_failures.py`, redacting secrets and capping `failures.jsonl` at ~2 MB).
+  - Adding `"stopHook": true` and `"fastTestCmd": "<fast unit cmd>"` to `team/harness.json` **AND** trusting its SHA-256 via `neonskill --trust-harness <repo>` (or `python3 no_done_while_red.py --trust <repo>`) activates the `Stop` guard (`no_done_while_red.py`). If `team/harness.json` is missing, `"neonEval"` or `"stopHook"` is not `true`, `fastTestCmd` is empty, or the repo hash is untrusted/mismatched, `no_done_while_red.py` emits `{}` without running any command (including `NEON_TEST_CMD`).
 - **Global toggle**: toggle the plugin anytime with `agy plugin disable neon-eval` / `agy plugin enable neon-eval` (stored in `config.json`, so your choice survives `neonskill` updates).
 - **Opt in** when building an **AI agent product**, a repeatable multi-step workflow, or a repo with a **fast local unit suite (`< 15s`)** where you want:
   - `team/` reflective state (`lessons.md`, `harness.json`, `failures.jsonl`, `scoreboard.md`, `changelog.md`),
   - optional repo-local `.agents/hooks.json` (only if the team wants project-checked-in hooks without the global plugin),
   - `evals/golden/` A/B test cases + `evals/run_golden.py` + weekly tuning (`critic`, `scribe`, `grader`),
-  - optional **Autoresearch** scalar optimization loop (`program.md`, `eval.py`, `ratchet.py`, `results.tsv`) when optimizing a fast deterministic `< 60s` scalar metric.
+  - optional **Autoresearch** scalar optimization loop (`program.md`, `strategy.md`, `eval.py`, `ratchet.py`, `results.tsv`) when optimizing a fast deterministic `< 60s` scalar metric.
 - **Skip / do NOT enable** `stopHook` by default on ordinary CRUD/UI repos, and **NEVER enable a blocking `Stop` hook (`no_done_while_red.py`) on slow Docker, database, or full E2E test suites** — keep `Stop` hooks strictly bound to fast unit/smoke checks (`< 15s`) with `"stopHook": false` otherwise.
 
 ## 1. Inspect & Ask Approval First
@@ -31,29 +31,34 @@ Installing `neonskill` now ships the **`neon-eval` Antigravity Plugin** automati
 ## 2. Install Approved Templates
 
 Copy only the approved templates from `templates/` into the project:
-- **Team state** → `team/{lessons.md,harness.json,scoreboard.md,changelog.md}` (add `team/failures.jsonl` to `.gitignore` if noisy). Since the global `neon-eval` Antigravity plugin is already installed by `neonskill`, creating `team/` is enough to activate `SessionStart` + `PostToolUse` without copying `.agents/hooks.json` manually.
+- **Team state** → `team/{lessons.md,harness.json,scoreboard.md,changelog.md}` (keep `"neonEval": true` in `team/harness.json`; add `team/failures.jsonl` to `.gitignore` if noisy). If you installed the global plugin with `--with-eval-plugin`, creating `team/harness.json` with `"neonEval": true` is enough to activate `SessionStart` + `PostToolUse` without copying `.agents/hooks.json` manually.
 - **Repo-local hooks (optional, for teams committing hooks without the global plugin)** → `.agents/hooks.json` and `.agents/hooks/{inject_lessons.py,log_failures.py,no_done_while_red.py}` (Windows note: change `python3` in `hooks.json` to `python` or `py -3` if `python3` is unavailable, or override/disable via `config.json` / `agy plugin disable neon-eval`).
 - **Subagents (optional)** → `.agents/agents/{critic.md,scribe.md,grader.md}`:
   - Keep `commandExecutionPolicy: sandbox` on `critic.md` and `grader.md`.
   - Keep tool names **verbatim** (`read_file`, `edit_file`, `write_file`, `run_command`) or omit `tools:` if the target harness uses different tool names; remember frontmatter `model:` only accepts `inherit|flash|pro`.
 - **Golden evals** → `evals/golden/01-sample.md` (from `templates/evals/golden-template.md`) and `evals/run_golden.py`.
-- **Autoresearch scalar optimization (optional, when explicitly opted in)** → `program.md`, `eval.py`, `ratchet.py`, and `results.tsv` from `templates/autoresearch/` (plus adding `results.tsv`, `run.log`, and `.eval.sha256` to `.gitignore`, and keeping `"stopHook": false` on `team/harness.json` so disposable experiment commits are not blocked by `Stop` hooks).
+- **Autoresearch scalar optimization (optional, when explicitly opted in)** → `program.md`, `strategy.md`, `eval.py`, `ratchet.py`, and `results.tsv` from `templates/autoresearch/` (plus adding `results.tsv`, `strategy.md`, `run.log`, and `.eval.sha256` to `.gitignore`, and keeping `"stopHook": false` on `team/harness.json` so disposable experiment commits are not blocked by `Stop` hooks).
 
 ## 3. Configure `team/harness.json` (Only If `Stop` Hook Approved)
 
-1. Set `team/harness.json` to the repo's **fast** `<TEST_CMD>` (`< 15s`) and `"stopHook": true`:
+1. Set `team/harness.json` to include `"neonEval": true`, the repo's **fast** `<TEST_CMD>` (`< 15s`), and `"stopHook": true`, then explicitly record its SHA-256 in your user trust store:
    ```json
    {
+     "neonEval": true,
      "fastTestCmd": "npm run test:unit",
      "stopHook": true
    }
    ```
-   *(If using standalone repo-local `.agents/hooks.json` instead of the plugin, also set `"enabled": true` on `neon-eval-stop-guard`, or set `NEON_TEST_CMD` / `DEFAULT_TEST_CMD`.)*
+   ```bash
+   npx github:thapld/neonskill --trust-harness .
+   # or: python3 ~/.gemini/config/plugins/neon-eval/hooks/no_done_while_red.py --trust .
+   ```
+   *(If using standalone repo-local `.agents/hooks.json` instead of the plugin, also set `"enabled": true` on `neon-eval-stop-guard`.)*
 2. Keep all safety guards intact in `no_done_while_red.py`:
-   - **Opt-in guard**: emit `{}` immediately if `team/harness.json` is missing, `stopHook` is not `true`, or `fastTestCmd` is empty (unless `NEON_TEST_CMD` / `DEFAULT_TEST_CMD` is set).
+   - **Opt-in + Trust-on-first-use guard**: emit `{}` immediately if `team/harness.json` is missing, `"neonEval"` or `"stopHook"` is not `true`, `fastTestCmd` is empty, or the SHA-256 of `team/harness.json` is missing/mismatched in `~/.config/neonskill/trusted.json` (`NEON_EVAL_TRUST_FILE`).
    - **Clean-tree guard**: skip test execution when `git status --porcelain` shows no edits.
    - **Termination guard**: run only when `terminationReason == "NO_TOOL_CALL"` (never trap `USER_CANCELED`, `ERROR`, or `MAX_INVOCATIONS`).
-   - **3-attempt cap + 45s timeout**: stop blocking after 3 consecutive failed `Stop` checks per `conversationId` so the agent can surface blockers instead of looping forever.
+   - **3-attempt exhaustion + process-group timeout**: store `exhausted: true` per `conversationId` in `~/.cache/neonskill/stop-guard/` after 3 blocks (no infinite 3-block loop) and kill the full process group cleanly on timeout (`45s`).
 
 ## 4. Configure Reflective Memory & Tool Trajectory Rules
 
@@ -82,30 +87,30 @@ For web or mobile (Android/iOS) apps opting into a structured UI verification ha
 Strictly **opt-in** for measurable scalar optimization tasks only (never pollute regular app repos, and never replace normal feature development):
 - **Use ONLY when** you have a fast (`15s–45s`, strict `< 60s` timeout) deterministic grader (`eval.py`) outputting the 3-line contract (`METRIC: <float>`, `GUARD: PASS|FAIL`, `FAIL_TRACE: <≤240 chars>`) with all verbose logs redirected to `run.log` (latency, bundle size, parser/scraper extraction accuracy, prompt format rubric).
 - **Do NOT use** for normal product features, architecture, DB migrations, or subjective visual taste (`neon-plan` → `neon-slice` / `neon-teamwork` stays the default path).
-- **Templates**: copy from `templates/autoresearch/` (`program.md`, `eval.py`, `ratchet.py`, `results.tsv`) after explicit user approval, keep `"stopHook": false`, and add `results.tsv`, `run.log`, and `.eval.sha256` to `.gitignore`.
+- **Templates**: copy from `templates/autoresearch/` (`program.md`, `strategy.md`, `eval.py`, `ratchet.py`, `results.tsv`) after explicit user approval, keep `"stopHook": false`, and add `results.tsv`, `strategy.md`, `run.log`, and `.eval.sha256` to `.gitignore`.
 - **Pre-Flight (Mandatory Before Round 1)**:
-  1. **Isolated Experiment Branch (`autoresearch/<tag>`)**: ALWAYS run in a dedicated child branch/worktree (`git checkout -b autoresearch/<tag>`) — NEVER on `main` or shared branches so `git reset --hard HEAD~1` only touches disposable experiment commits.
+  1. **Isolated Experiment Branch (`autoresearch/<tag>`)**: ALWAYS run in a dedicated child branch/worktree (`git checkout -b autoresearch/<tag>`) — NEVER on `main` or shared branches (`ratchet.py` refuses resets on non-`autoresearch/` branches unless `--allow-branch` is passed, on dirty tracked trees, or when `HEAD~1` does not match the last kept/baseline commit in `results.tsv`, and saves a `refs/autoresearch/backup-*` ref before resetting).
   2. **Lock Grader + Portable `ratchet.py` & Measure 5-Seed Noise Floor (`σ`)**:
-     - Lock both read-only and record `.eval.sha256` + baseline `σ` (works identically on macOS & Linux via Python 3 stdlib, no GNU `timeout`/`sha256sum`):
+     - Lock both read-only and hash **both `eval.py` and `ratchet.py`** into `~/.cache/neonskill/locks/<repo-hash>.sha256` (outside the repo; `--init-lock` refuses overwrite once `results.tsv` has a baseline unless `--force-relock` is passed):
        `chmod 444 eval.py ratchet.py && python3 ratchet.py --init-lock --baseline --runs 5 --target <target> --direction <lower|higher>` (use `--runs 7` if noisy).
-     - Lock hardware/env before Round 1; require kept wins to clear **`Δ > 1σ`**. Enforce assertion-count integrity inside `eval.py`, and keep `5–10` unseen cases in `../heldout/` **outside** the repo tree (never inspect during the loop).
+     - Lock hardware/env before Round 1; require kept wins to clear **`Δ > 1σ`**. Enforce explicit `EXPECTED_CHECKS` inside `eval.py` (loading `target.py` via `load_local_module`), and keep `5–10` unseen cases in `../heldout/` **outside** the repo tree (never inspect during the loop).
   3. **30-Second Deliberate-Fail Smoke Test**: make 1 deliberately broken edit to `<target>` → commit → run `python3 ratchet.py --target <target>` → confirm exit **`96` (`GUARD FAIL`)** and automatic **`git reset --hard HEAD~1`** before starting `/goal` or headless loop.
 - **Per-Round Portable Ratchet, Trace-Driven Diagnosis & `near_miss`**:
-  - Feed `FAIL_TRACE` (≤240 chars) + `near_miss` rows from `results.tsv` into each round (never bare scalars alone) → edit ONLY `<target>` → `git commit -am "exp: <short hypothesis>"` → run `python3 ratchet.py --target <target> --direction <lower|higher>` (executes `python3 -I eval.py` isolated mode to block `PYTHONPATH`/`sitecustomize` monkey-patching).
-  - **Hard Gates (auto-revert via `git reset --hard HEAD~1`)**: `99` (`TAMPERED` SHA-256 mismatch), `98` (`OUT OF SCOPE` empty or out-of-target diff), `97` (`TIMEOUT`), `96` (`GUARD FAIL` non-zero exit / missing `GUARD: PASS` / invalid `METRIC:`).
+  - Feed `FAIL_TRACE` (≤240 chars) + `near_miss` rows from `results.tsv` + `strategy.md` into each round (never bare scalars alone) → edit ONLY `<target>` → `git commit -am "exp: <short hypothesis>"` → run `python3 ratchet.py --target <target> --direction <lower|higher>` (executes `python3 -I eval.py` isolated mode to block `PYTHONPATH`/`sitecustomize` monkey-patching and verifies `eval.py`/`ratchet.py` are clean relative to `HEAD`).
+  - **Hard Gates**: `99` (`TAMPERED` SHA-256 mismatch or uncommitted lock-file edit), `98` (`OUT OF SCOPE` empty or out-of-target diff), `97` (`TIMEOUT`), `96` (`GUARD FAIL`), `95` (`UNSAFE RESET` — refuses reset without touching working tree).
   - **Outcomes (logged to untracked `results.tsv` with `round/commit/metric/delta/sigma/status/description/trace`)**:
     - `keep`: `Δ > 1σ` (keeps commit; also honor **Karpathy Simplicity Rule** — equal metric with deleted lines = keep; bloated complexity/hacks for noisy gains = discard).
     - `near_miss`: `0.4σ <= Δ <= 1.0σ` (auto-reverts commit; logged with `trace` so later rounds can combine pairs of complementary `near_miss` edits).
     - `discard`: `Δ < 0.4σ` or regression (auto-reverts commit).
 - **Outer Bilevel Meta-Loop (At 5 Consecutive Misses)**:
   - Pause constant tuning; read `results.tsv` + recent 5 diffs.
-  - Extract the shared failed assumption into a **Tabu list** (do not repeat).
+  - Extract the shared failed assumption into the **Tabu list** in untracked `strategy.md` (do not repeat).
   - Either test pairing two logged `near_miss` edits OR use `/fork` for **ONE structural paradigm leap**.
-  - Update **ONLY** the mutable `## ACTIVE STRATEGY` section at the **bottom** of `program.md` (keep the top prefix immutable).
+  - Update **ONLY** untracked `strategy.md` (keep tracked `program.md` 100% immutable mid-sprint).
 - **4 Silent Cache Killers (`K1`–`K4`) & Loop Drivers**:
-  - `K1` Eval > 5m (keep rounds `15–45s`, run full suite post-sprint); `K2` Mutating top of prefix (edit only `## ACTIVE STRATEGY` at bottom); `K3` Toggling `/effort` mid-session (lock at `high`; skip `xhigh` unless plateaued); `K4` Mid-loop `/compact` (rotate every `15–20` rounds via `<= 15`-line `HANDOFF.md` into a fresh session instead).
+  - `K1` Eval > 5m (keep rounds `15–45s`, run full suite post-sprint); `K2` Mutating top of prefix (never edit `program.md` mid-sprint; put mutable strategy in `strategy.md`); `K3` Toggling `/effort` mid-session (lock at `high`; skip `xhigh` unless plateaued); `K4` Mid-loop `/compact` (rotate every `15–20` rounds via `<= 15`-line `HANDOFF.md` into a fresh session instead).
   - Drivers: interactive `/goal` OR headless single-turn `agy -p --model gemini-4-neon-high --mode auto --output-format json "..."`.
-  - Hard stop on `ROUNDS` cap (default `15–50`), **8 consecutive misses**, or exit `99`/`98` tamper/scope violation.
+  - Hard stop on `ROUNDS` cap (default `15–50`), **8 consecutive misses**, or exit `99`/`98`/`95` tamper/scope/safety violation.
 - **Post-Sprint Verification & Blind `@verifier` Audit**:
   - Run `python3 -I eval.py --cases ../heldout` on winner vs baseline (plus Playwright `390px`/`1440px` visual acceptance check if UI-facing).
-  - Every `R5–15` checkpoint or sprint end, invoke **Blind `@verifier`** (`agents/verifier.md`): strip ALL builder prose/explanations and pass **ONLY** raw `git diff`, `.eval.sha256` verification output, `run.log`, `../heldout/` result, and screenshots (if UI). Default verdict is **`REJECT`** unless SHA-256, diff scope, `GUARD: PASS`, `Δ > 1σ`, and `../heldout/` all pass.
+  - Every `R5–15` checkpoint or sprint end, invoke **Blind `@verifier`** (`agents/verifier.md`): strip ALL builder prose/explanations and pass **ONLY** raw `git diff`, lock verification output, `run.log`, `../heldout/` result, and screenshots (if UI). Default verdict is **`REJECT`** unless SHA-256, diff scope, `GUARD: PASS`, `Δ > 1σ`, and `../heldout/` all pass.
