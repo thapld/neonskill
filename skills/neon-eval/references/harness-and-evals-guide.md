@@ -171,7 +171,7 @@ Chắt lọc từ `karpathy/autoresearch` + kỷ luật **5-minute prompt cache 
 2. **Khóa Grader + `ratchet.py` & 5-Seed Noise Floor (`Δ > 1σ`)**:
    - Trước Round 1: khóa chỉ-đọc cả hai file (`chmod 444 eval.py ratchet.py`) và chạy baseline 5 lần (`--init-lock --baseline --runs 5`) — hash **cả `eval.py` và `ratchet.py`** vào lock ngoài repo `~/.cache/neonskill/locks/<repo-hash>.sha256` (từ chối `--init-lock` nếu `results.tsv` đã có baseline trừ `--force-relock`, và chặn thay đổi chưa commit ở `eval.py`/`ratchet.py`):
      `chmod 444 eval.py ratchet.py && python3 ratchet.py --init-lock --baseline --runs 5 --target <target> --direction <lower|higher>`
-   - Mọi chiến thắng giữ lại phải vượt **`Δ > 1σ`**; `eval.py` kiểm tra `EXPECTED_CHECKS` tường minh (load `target.py` qua `load_local_module`) và giữ `5–10` case ẩn trong `../heldout/` **bên ngoài** cây repo.
+   - Mọi chiến thắng giữ lại phải vượt **`Δ > 1σ`**; `eval.py` kiểm tra `EXPECTED_CHECKS` tường minh (chạy `target.py` trong subprocess riêng) và giữ `5–10` case ẩn trong `../heldout/` **bên ngoài** cây repo.
 3. **30-Second Deliberate-Fail Smoke Test**:
    - Cố tình sửa hỏng `<target>` 1 lần → commit → chạy `python3 ratchet.py --target <target>` → xác nhận thoát mã **`96` (`GUARD FAIL`)** và tự `git reset --hard HEAD~1` trước khi vào `/goal` hoặc headless loop (`agy -p --model gemini-4-neon-high --mode auto --output-format json "..."`).
 4. **5 Cổng Anti-Cheat (`python3 -I eval.py`) & `near_miss` trong `results.tsv`**:

@@ -18,38 +18,32 @@
 
 ## Phần 1 — Kiến trúc tổng thể & Các file cốt lõi
 
-### 1.1 Phân vai theo năng lực & chi phí (`Neon`, `Hydrogen`, `@verifier`)
+### 1.1 Routing theo 5 tier
 
-| Vai trò | Model & Thinking khuyến nghị | Nhiệm vụ chính | Không nên làm |
-| :--- | :--- | :--- | :--- |
-| **Planner / Coordinator / Reviewer** | **Gemini 4 Neon · `HIGH`** *(fallback allowlisted: **`Claude Opus` / `Codex`** → `Carbon · HIGH` → `Hydrogen · HIGH`; chỉ nâng `XHIGH` khi kẹt thật sự hoặc domain rủi ro cao như auth/billing/migrations/concurrency)* | Audit repo, grill quyết định, viết `SPEC.md`/`MAP.md`, điều phối wave với **3-part briefs** (`owns`, `MUST NOT TOUCH`, `DONE WHEN`), audit combined diff (`neon-review`), cài đặt `neon-eval` | Không chạy click-through UI trực tiếp nhiều vòng bằng context `Neon · HIGH`; không làm việc đọc/tìm kiếm diện rộng trước khi dùng **Scout**; **cấm** hạ xuống `flash_lite`/`flash` |
-| **Scout (Phase 0)** | **Gemini 4 Hydrogen · `LOW`** hoặc `flash` | Tìm kiếm diện rộng trước khi lập kế hoạch hoặc chia wave, chỉ trả về `path:line` + đoạn trích ngắn | Không sửa code, không viết kết luận dài dòng |
-| **Executor / Fixer / UI Runner** | **Gemini 4 Hydrogen · `MEDIUM`/`HIGH`** *(hoặc `Claude Sonnet`/`Opus`, `Codex`, `Carbon`; `LOW`/`MEDIUM` cho `neon-ship` & `neon-merge`; `flash` chỉ cho UI runner)* | Thực thi 1 slice (`neon-slice`), làm worker song song, sửa lỗi Severity 1–2 (`neon-fix`), chạy click-through `e2e mcp` / browser thu `UI / E2E Trace`, ship & merge | Không sửa `HANDOFF.md` khi làm worker song song; không nới lỏng/skip test; không tạo file probe/debug trong repo; **cấm** dùng `flash_lite` cho code/test/review |
-| **Independent Verifier (`@verifier`)** | **`other allowlisted model · Fresh context`** *(khác model worker trong `available ∩ allowed` — ví dụ `Opus`, `Codex`, `Carbon`, hoặc `Neon`, chỉ fallback `Hydrogen · HIGH` nếu không còn model hợp lệ nào khác; chạy với `workspace: "inherit"`, `commandExecutionPolicy: sandbox`, `disallowedTools: Edit, Write, NotebookEdit`)* | Read-only 100%: mở file test **đầu tiên**, đối chiếu mọi `file:line`, chạy `<TEST_CMD>` độc lập, trả `PASS` hoặc `REJECT` + `LESSON:` | Không bao giờ sửa code; không dựa vào tóm tắt của worker; nhớ frontmatter `model:` chỉ nhận `inherit|flash|pro` nên phải pin model qua coordinator prompt hoặc tab Members |
+Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Hydrogen → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
-### 1.2 Cấu hình `Allowed Models` & Tự động Fallback (vd: Gemini `Hydrogen` + Claude `Opus` / `Codex`)
+| Tier | Vai trò | Antigravity | Codex | Claude |
+| --- | --- | --- | --- | --- |
+| 1 | Scout, UI click-through | Hydrogen low | GPT-6-Luna low/medium | Haiku low/medium |
+| 2 | Init, cleanup, ship, merge, handoff | Hydrogen low/medium | GPT-6.2-Sol low hoặc GPT-6-Luna medium | Sonnet low/medium |
+| 3 | Slice, fix, workers | Hydrogen medium/high | GPT-6.2-Sol hoặc Terra cho UI, medium/high | Sonnet medium/high hoặc Opus medium cho slice khó |
+| 4 | Plan, coordinator, review, verifier, eval | Neon high | GPT-6.2-Sol hoặc Astra high | Opus high |
+| 5 | Bug kẹt sau 2 lần, audit chốt rủi ro cao | Neon xhigh | GPT-6.2-Sol hoặc Astra xhigh | Fable high/xhigh hoặc Opus xhigh |
 
-Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nhiều workspace chỉ có Gemini `Hydrogen` kết hợp với `Claude Opus` / `Codex` hoặc chạy thuần một provider). Từ **`v2.9.1`**, mọi routing và spawn subagent/worker đều tuân thủ nguyên tắc **`available ∩ allowed` (Fail-Closed)**:
+### 1.2 Cấu hình `Allowed Models` và fallback
 
-1. **Kiểm tra capability thực tế trước (`available`)**:
-   - **T3 Code**: gọi `orchestrator_capabilities` 1 lần trước khi gọi `delegate_task`.
-   - **Orca**: chạy `ORCA agent installed --json` (thêm `--environment local` khi chạy local).
-   - **Antigravity / Claude Code**: kiểm tra danh sách model/provider đang mở trên runtime hiện tại.
-2. **Giao với danh sách cho phép (`allowed`)**:
-   - Nếu `AGENTS.md` có khai báo mục **`Allowed Models`** / **`Model Routing`**, chỉ được dùng đúng các model/provider trong danh sách đó theo thứ tự ưu tiên (tuyệt đối không tự ý bật provider/model ngoài danh sách).
-   - Nếu `AGENTS.md` không giới hạn thêm, áp dụng **Default Role Allowlist**:
-     - **Ghế suy luận cao (`Planner / Coordinator / Reviewer / @verifier`)**: `Gemini 4 Neon · HIGH` → **`Claude Opus` / `Codex`** *(ưu tiên cross-model khi thiếu `Neon` và `claude`/`claudeAgent` hoặc `codex` được phép — suy luận cao)* → `Gemini 4 Carbon · HIGH` → `Gemini 4 Hydrogen · HIGH` *(fallback cuối trên account Gemini chỉ có `Hydrogen`)*.
-     - **Ghế thực thi (`Executors / Workers / Slice / Fix / Ship / Merge`)**: `Gemini 4 Hydrogen` (`MEDIUM`/`HIGH` cho slice/fix, `LOW`/`MEDIUM` cho ship/merge/Scout), `Claude Sonnet`/`Opus`, `Codex` (khi cài đặt & được phép), hoặc `Gemini 4 Carbon` *(riêng Scout / `e2e` UI runner có thể dùng `flash`)*.
-3. **Vì sao chặn cứng `flash_lite` và khóa `Hard Stop` khi giao rỗng (`available ∩ allowed = ∅`)**:
-   - Tuyệt đối **không** hạ cấp planning, review, coding hay test xuống `flash_lite` (hoặc `flash`/`low` cho ghế review/plan) vì model nhẹ làm suy giảm nghiêm trọng khả năng bắt bug bảo mật, bỏ sót test-loosening và tạo vòng lặp sửa lỗi tốn kém hơn.
-   - Nếu giao `available ∩ allowed = ∅` (không còn model hợp lệ nào khả dụng): **DỪNG NGAY (Hard Stop)** và hỏi người dùng muốn cấp quyền model/provider nào, thay vì âm thầm fallback sang model yếu hoặc provider chưa được duyệt.
-4. **Mẫu `AGENTS.md` tĩnh cho combo `Gemini Hydrogen + Claude Opus / Codex`** *(giữ 100% tĩnh để không phá 95% prompt caching)*:
-   ```markdown
-   ## Allowed Models
-   - Planner / Coordinator / Reviewer / @verifier: Gemini 4 Neon (HIGH) -> Claude Opus / Codex (HIGH) -> Gemini 4 Carbon (HIGH) -> Gemini 4 Hydrogen (HIGH)
-   - Executors / Workers / Slice / Fix / Ship / Merge: Gemini 4 Hydrogen (MEDIUM/HIGH) -> Claude Sonnet/Opus / Codex -> Gemini 4 Carbon
-   - Forbidden: flash_lite (all coding/test/review), unlisted providers; Hard Stop if available ∩ allowed is empty.
-   ```
+Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc `ORCA agent installed --json` và `ORCA agent models --agent <id>` trên Orca, rồi lọc theo `Allowed Models` của repo. Giữ cấu hình tĩnh để bảo toàn prompt caching. Dừng nếu không còn lựa chọn hợp lệ. Cấm `flash_lite` cho code, test và review.
+
+```markdown
+## Allowed Models
+- Tier 1 (Scout, UI): Hydrogen low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
+- Tier 2 (light ops): Hydrogen low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
+- Tier 3 (execution, fixes): Hydrogen medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
+- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex gpt-6.2-sol or gpt-6.2-astra high → Carbon high.
+- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex gpt-6.2-sol or gpt-6.2-astra xhigh.
+- Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
+- For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Codex or Claude when Antigravity quota is exhausted.
+```
 
 ### 1.3 Các Artifact cốt lõi & Vòng đời
 
@@ -84,7 +78,7 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 
 ### 2.1 Cài đặt, Cập nhật & Kiểm tra nhanh
 
-`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.14.0`), danh sách skills, agents, plugins và `updatedAt` (luôn bảo toàn `verifier.md` thuộc về user trừ khi truyền `--force`, và dọn skill/agent/plugin orphan khi `--update`).
+`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.14.1`), danh sách skills, agents, plugins và `updatedAt` (luôn bảo toàn `verifier.md` thuộc về user trừ khi truyền `--force`, và dọn skill/agent/plugin orphan khi `--update`).
 
 | Tác vụ | Lệnh `npx` (không cần clone) | Lệnh `./install.sh` (trong repo clone) |
 | :--- | :--- | :--- |
@@ -131,10 +125,10 @@ Không phải tài khoản hoặc máy nào cũng mở sẵn `gemini-4-neon` (nh
 - **Vận hành `neon-slice` & `neon-teamwork` trong Orca:**
   - Nạp skill `orchestration` của Orca (`ORCA skills get orchestration`) và resolve lệnh CLI (`ORCA_CLI_COMMAND` / `orca-dev` / `orca-ide` / `orca`).
   - Kiểm tra agent cài sẵn: `ORCA agent installed --json` (thêm `--environment local` khi chạy local) và đối chiếu `AGENTS.md` `Allowed Models` (`available ∩ allowed`) trước khi truyền `--agent` / `--model`.
-  - **Cơ chế hồi phục `Unknown model ID`:** Nếu `worker-start` lỗi ở `dispatch_input` (`providerRejected` / `Unknown model ID: ...`, ví dụ account không có `gemini-4-neon`), bắt buộc chạy `ORCA orchestration worker-release --dispatch <id>` + dọn worktree dư, rồi retry **1 lần** bằng lựa chọn tiếp theo trong `available ∩ allowed` (như `--agent antigravity --model gemini-4-hydrogen --effort high`, hoặc `--agent claude` / `--agent codex` cho Opus/Codex review khi được cài đặt và cho phép); dừng hỏi người dùng nếu không còn model hợp lệ.
+  - **Hồi phục `Unknown model ID`:** Kiểm tra `ORCA agent models --agent <id>`, release dispatch lỗi qua `ORCA orchestration worker-release --dispatch <id>` và dọn worktree dư. Retry một lần với model và effort hợp lệ tiếp theo trong tier hiện tại.
   - Kiểm tra cổng service: `orca ports --json` (không dùng `lsof`).
   - Cập nhật thẻ worktree khi làm slice/wave: `orca worktree set --worktree active --comment "<status>" --json` (và `in-review` / `completed` + `--pr <number>` hoặc `orca reference add <pr-url> --worktree active --json`).
-  - **Chạy song song supervised (`neon-teamwork` Section 2B):** dùng `ORCA orchestration run-create --json`, `task-create`, `ORCA orchestration worker-start --environment local --spec-file <file> --worktree new-child --name <slice> --agent <id> --json` (viết spec nhiều dòng ra file, **cấm heredoc `<<`/`<<<`**). Kết thúc lượt để Orca tự đánh thức khi có `worker_done` / `escalation` (**không poll**), kiểm tra từng worker bằng `worker-read`, và giải phóng bằng `worker-release --dispatch <id>` (hoặc `--keep-open`).
+  - **Chạy song song supervised (`neon-teamwork` Section 2B):** dùng `ORCA orchestration run-create --json`, `task-create`, `ORCA orchestration worker-start --environment local --spec-file <file> --worktree new-child --name <slice> --agent <id> --model <id> --effort <level> --json` (viết spec nhiều dòng ra file, **cấm heredoc `<<`/`<<<`**). Kết thúc lượt để Orca tự đánh thức khi có `worker_done` / `escalation` (**không poll**), kiểm tra từng worker bằng `worker-read`, và giải phóng bằng `worker-release --dispatch <id>` (hoặc `--keep-open`).
   - **Full handoff một chiều (`neon-handoff`):** dùng `ORCA worktree create --name <task> --no-parent --agent <id> --prompt "<brief>" --json` hoặc `ORCA orchestration send --to <handle> --type handoff --subject "<topic>" --body-file <file> --json` (tuyệt đối không dùng `task-create` cho one-way handoff).
 - **Tích hợp Orca Items cho Discovery Map (`neon-plan`):**
   - Tạo item theo dõi epic discovery:
@@ -208,21 +202,21 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.1 `neon-cleanup` — Dọn dẹp repo có kiểm soát trước khi chuẩn hóa
 - **Mục đích:** Phát hiện rác agent (`*probe*`, `*qa_*`, `*tmp_*`, `*debug*`, `*repro*`, `*scratch*`, log, HTML report lạc chỗ), tài liệu `PLAN`/`SPEC`/`TODO`/`NOTES`/`HANDOFF` rải rác, steering file chồng chéo và test đặt sai thư mục.
 - **Khi nào dùng / Không dùng:** Dùng trước `neon-init` trên repo cũ/bừa bộn; bỏ qua ở repo mới hoặc đã sạch.
-- **Model & Thinking khuyến nghị:** **Gemini 4 Neon · `HIGH`**.
+- **Model & Thinking khuyến nghị:** Tier 2 · Hydrogen medium.
 - **Input / Output:** Input là repo root + script `skills/neon-cleanup/scripts/audit-clutter.sh`. Output là bảng `path | tracked/untracked | reference check | action` theo 3 nhóm (**Delete**, **Consolidate / Archive**, **Move & Re-verify**) + nhóm **Ask / Keep** (bảo vệ active `docs/specs/*/{SPEC,MAP,SPEC_AUDIT}.md`, `.scratch/specs/*/{SPEC,MAP,SPEC_AUDIT}.md`, và các thư mục config `.claude/`, `.cursor/`, `.windsurf/` chứa `settings.json`/hooks/commands/agents), chờ duyệt rồi thực thi trên checkpoint an toàn, verify bằng `<TEST_CMD>`, và bàn giao cho `neon-init`.
 - **Mẹo thực chiến:** Luôn đối chiếu `package.json`, `.github/workflows/`, `Makefile` và `rg`/`grep` trước khi đề xuất xóa; **không bao giờ chạm `.env*` hoặc secrets**.
 
 ### 4.2 `neon-init` — Khởi tạo & Nâng cấp `AGENTS.md` + `DECISIONS.md`
 - **Mục đích:** Tạo hoặc audit nâng cấp `AGENTS.md` (auto-load trên Antigravity/T3 Code/Orca) và `DECISIONS.md`, kèm tùy chọn `.agents/` scaffolding và `.gitignore` hygiene.
 - **Khi nào dùng / Không dùng:** Dùng lần đầu vào repo hoặc sau khi nâng cấp `neonskill` để kiểm tra thiếu sót ở `AGENTS.md` cũ; không dùng để ghi tiến độ task động.
-- **Model & Thinking khuyến nghị:** **Gemini 4 Neon · `HIGH`**.
+- **Model & Thinking khuyến nghị:** Tier 2 · Hydrogen medium.
 - **Input / Output:** Đọc `AGENTS.md`, `GEMINI.md`, `NEON.md`, `DECISIONS.md`, `.gitignore`, stack & scripts; tạo/cập nhật tối giản `AGENTS.md` (Commands, `osv-scanner scan source -r .`, Done Means, Test & Scratch Hygiene, Ownership, Never-Touch Paths, Autonomy Gates, Direct & Zero-Stub Rules, Prompt Injection Defense, tùy chọn `Allowed Models` tĩnh, Tool & Isolation Hygiene, Gemini 4 Neon API & Security note) + `DECISIONS.md` + tùy chọn `CLAUDE.md` (`@AGENTS.md`).
 - **Mẹo thực chiến:** Giữ `AGENTS.md` **plain Markdown không YAML frontmatter** và **100% tĩnh** để giữ 95% implicit caching. Nếu repo còn `NEON.md` mà chưa có `AGENTS.md`, hỏi để migrate hoặc trỏ từ `AGENTS.md` (vì Antigravity auto-load `AGENTS.md`).
 
 ### 4.3 `neon-plan` — Scout, Adaptive Grill, Discovery Map (`Fog of war`) & `SPEC.md`
 - **Mục đích:** Khảo sát codebase tiết kiệm quota, phỏng vấn khóa quyết định vào `DECISIONS.md`, chọn execution mode tối ưu và xuất `SPEC.md` (hoặc `MAP.md` trước nếu bài toán còn quá mù).
 - **Khi nào dùng / Không dùng:** Dùng cho mọi feature mới, refactor vừa–lớn hoặc bug phức tạp; không cần cho sửa typo/1 dòng hiển nhiên.
-- **Model & Thinking khuyến nghị:** **Scout** (`Hydrogen · LOW` / `flash`) cho Phase 0 → **Gemini 4 Neon · `HIGH`** cho Grill & viết `SPEC.md` / `MAP.md`.
+- **Model & Thinking khuyến nghị:** **Scout** (Tier 1, `Hydrogen · LOW`) cho Phase 0 → **Gemini 4 Neon · `HIGH`** cho Grill & viết `SPEC.md` / `MAP.md`.
 - **Input / Output:** Input là yêu cầu + `AGENTS.md` + `DECISIONS.md`. Output là **10-line Codebase Map**, **Top 3 Riskiest Files (`path:line`)**, entries trong `DECISIONS.md`, và `<SPEC_PATH>` tại `docs/specs/<YYYY-MM-DD-slug>/SPEC.md` (hoặc `.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md`) kèm **Command Runbook** sẵn sàng copy-paste — **dừng chờ bạn duyệt** trước khi code.
 - **Mẹo thực chiến (`v2.8.0`–`v2.13.0`):**
   - **Adaptive Grill Gate** hỏi theo 5 trục (*Architecture/UX*, *Day-1 scope & non-goals*, *Edge cases*, *`MUST NOT TOUCH`*, *`DONE WHEN`* — với UI nhớ hỏi rõ có cần live browser verification không), đặt `(Recommended)` đầu tiên.
@@ -235,8 +229,8 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.4 `neon-slice` — Thực thi 1 Slice chuẩn mực trong Worktree
 - **Mục đích:** Triển khai trọn vẹn 1 slice/phase từ `<SPEC_PATH>` với ranh giới file chặt, zero-stub, test đầy đủ và bằng chứng pass thật.
 - **Khi nào dùng / Không dùng:** Dùng cho feature tuần tự hoặc từng slice đơn lẻ (kết hợp `/goal` nếu slice dài); không dùng cho multi-wave song song (dùng `neon-teamwork`).
-- **Model & Thinking khuyến nghị:** **Gemini 4 Hydrogen · `MEDIUM`/`HIGH`** (chuyển **Neon · `HIGH`** cho slice đặc biệt phức tạp).
-- **Input / Output:** Input là `<SPEC_PATH>` + slice number. Output là code + test mới trong thư mục test chuẩn, `git status --untracked-files=all` sạch, **≥ 20 dòng cuối thực tế của `<TEST_CMD>`**, và khối **`Next Prompts`** (kèm prompt UI check bằng `Hydrogen · MEDIUM`, slice tiếp theo, và `neon-review` trên `Neon · HIGH`).
+- **Model & Thinking khuyến nghị:** Tier 3 · Hydrogen medium/high. Dùng Tier 5 cho bug kẹt sau hai lần thử.
+- **Input / Output:** Input là `<SPEC_PATH>` + slice number. Output là code + test mới trong thư mục test chuẩn, `git status --untracked-files=all` sạch, **≥ 20 dòng cuối thực tế của `<TEST_CMD>`**, và khối **`Next Prompts`** (kèm prompt UI check bằng `Hydrogen · LOW`, slice tiếp theo, và `neon-review` trên `Neon · HIGH`).
 - **Mẹo thực chiến (`v2.6.2`–`v2.13.0`):**
   - **Pre-flight `Files Touched` (`Create` / `Modify` / `Delete`) (`v2.13.0`–`v2.14.0`):** Trước khi sửa file, đối chiếu trạng thái nhánh gốc `<base>` và đĩa với nhãn trong `Files Touched`: chỉ dừng và báo cáo khi path `Create` đã tồn tại **trên `<base>`** (`git cat-file -e <base>:<path>`), hoặc path `Modify`/`Delete` không tồn tại (nếu path `Create` mới chỉ có ở nhánh/slice hiện tại, coi như resume và tiếp tục).
   - **Test Quality & Seam Rules (`v2.11.1`):** Thực thi **Incremental Red → Green** từng test một (tránh viết dồn test đoán trước khi implement); assert qua **public seams & hành vi người dùng** (không test cấu trúc DOM giòn hay mock nội bộ); tuyệt đối cấm **tautological assertions** (tự tính `expected` bằng chính logic code thay vì ví dụ độc lập từ `<SPEC_PATH>`).
@@ -247,11 +241,11 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.5 `neon-teamwork` — Điều phối 4 Engine Song song & Nhiều Milestone
 - **Mục đích:** Chọn đúng engine song song theo runtime (`Antigravity /teamwork`, `Antigravity native swarm`, `Orca orchestration`, hoặc `T3 Code delegate_task` worktrees), giữ context gọn, gộp nhánh theo thứ tự phụ thuộc và điều phối `review <-> fix`.
 - **Khi nào dùng / Không dùng:** Dùng khi `<SPEC_PATH>` có nhiều slice chạm **disjoint files** (và tách port/DB nếu chạy service) hoặc dự án dài nhiều milestone; không dùng cho 1–2 file dính nhau (dùng `neon-slice` tiết kiệm gấp 4–5 lần quota).
-- **Model & Thinking khuyến nghị:** Coordinator: **Gemini 4 Neon · `HIGH`** (hoặc fallback allowlisted `Claude Opus` / `Codex` / `Carbon · HIGH` / `Hydrogen · HIGH` theo `available ∩ allowed`); Workers: **Gemini 4 Hydrogen · `MEDIUM`** (hoặc executor trong `available ∩ allowed` như `Codex` / `Claude`; không truyền `--model` không khả dụng); `@verifier`: model khác worker trong `available ∩ allowed`.
+- **Model & Thinking khuyến nghị:** Tier 4 cho coordinator và reviewer, Tier 3 cho worker. Reviewer dùng provider hoặc model khác builder.
 - **Input / Output:** Input là `<SPEC_PATH>`. Output là integration branch đã merge từng bước + chạy `<TEST_CMD>` sau mỗi lần merge, `HANDOFF.md` do duy nhất coordinator cập nhật (single-writer), kết quả `neon-review` / `neon-fix`, và `Next Prompts`.
 - **Mẹo thực chiến (`v2.8.1`–`v2.11.2`):**
   - **Anti-Tool-Bloat & Focused Toolsets:** Coordinator chỉ giữ `<SPEC_PATH>` + **3-part briefs** (`owns`, `MUST NOT TOUCH`, `DONE WHEN`) + báo cáo ngắn (output token worker chiếm phần lớn chi phí swarm!). Chỉ gắn MCP cần cho vai trò đó.
-  - **Phase 0 Scout (`Hydrogen · LOW`/`flash`):** Quét read-only trước khi cấp quyền sửa file trên repo lạ.
+  - **Phase 0 Scout (Tier 1, `Hydrogen · LOW`):** Quét read-only trước khi cấp quyền sửa file trên repo lạ.
   - **Native `/swarm` rule:** Author dùng `workspace: "share"` và commit trước `[done]`; `@verifier` dùng `workspace: "inherit"`; **luôn merge/land commit của worker TRƯỚC KHI gọi `kill`** (`kill` xóa vĩnh viễn workspace).
   - **Freeze What Passed (`v2.11.2`):** Khi một slice/worker đã `PASS` review/verify, khóa các file nó sở hữu thành **read-only (`MUST NOT TOUCH`)** cho các vòng sửa sau và **chỉ chạy lại** worker/slice đang fail theo đúng feedback để tránh sửa chỗ này làm hỏng chỗ đã xanh.
   - **Brief Rewrite khi retry worker:** Không gửi lại prompt y hệt khi worker fail ở Round 2+ — dùng mẫu 5 dòng `FAILED / EXPECTED / SAW / FENCE / DEAD ENDS` (kèm các slice đã `PASS` trong `MUST NOT TOUCH`).
@@ -259,17 +253,17 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.6 `neon-review` — Audit Combined Diff Độc lập & `REVIEW.md`
 - **Mục đích:** Kiểm toán **toàn bộ diff đã commit + chưa commit** đối chiếu với `<SPEC_PATH>` và `DECISIONS.md` (không bao giờ tin tóm tắt của builder), xuất báo cáo ra chat và ghi đè `REVIEW.md`.
 - **Khi nào dùng / Không dùng:** Dùng sau khi xong implement/integration merge, ở một **thread mới hoàn toàn (fresh context)**; không dùng chính worker vừa viết code để tự review cuối.
-- **Model & Thinking khuyến nghị:** **Gemini 4 Neon · `HIGH`** *(fallback allowlisted: **`Claude Opus` / `Codex`** → `Carbon · HIGH` → `Hydrogen · HIGH`; chỉ lên `XHIGH` nếu `HIGH` fail, domain rủi ro cao như auth/billing/migrations/concurrency, hoặc vòng re-review chốt cuối sau khi fix; cấm `flash_lite`/`flash`)*.
+- **Model & Thinking khuyến nghị:** Tier 4 · Neon high → Claude Opus high → Codex high → Carbon high. Reviewer dùng provider hoặc model khác builder.
 - **Input / Output:** Đọc `AGENTS.md`, `DECISIONS.md`, `<SPEC_PATH>`, mở **file test đầu tiên** (bắt lỗi nới assertion/skip test/mock core logic), kiểm tra **Files Touched allowlist trên MỌI path đổi** — đã commit, staged, unstaged **và** untracked — ngay đầu review (ưu tiên `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` nếu repo có; path ngoài `Files Touched` hoặc file tracked bị xóa mà chưa gắn nhãn `Delete` = **Severity 2**; các path gắn `Create` là output dự kiến chứ không phải lỗi tham chiếu thiếu), chạy `<TEST_CMD>` + `osv-scanner scan source -r .` (nếu đổi lockfile/manifest và có binary). Xuất **`REVIEW.md`** (untracked) gồm `<SPEC_PATH>`, bảng coverage (**Passed / Failed / Untested-Blocked**), **`UI / E2E Trace`** (nếu chạy UI/E2E), **`Untouched & Why`**, output thực tế ≥ 20 dòng cuối, findings đánh số (`1` blocker, `2` must-fix, `3` nit) và **`LESSON: <one sentence mechanism, no blame>`** khi `REJECT`.
 - **Mẹo thực chiến (`v2.11.1` Test Audit & `UI/E2E Cost Rule`):**
   - **Test Quality Audit (`v2.11.1`):** Ngoài lỗi nới assertion/skip test/mock core logic, gắn cờ Severity 1–2 mọi test gây ảo giác an toàn: **tautological assertions** (tự tính `expected` bằng logic code), **mock collaborator nội bộ / private state**, và **test UI bám DOM shape giòn** thay vì hành vi người dùng.
   - Chạy deterministic CLI test trước (`0` MCP LLM turns).
-  - `e2e mcp` tự nó không gọi LLM, **nhưng** mỗi lượt `observe`/`tap`/`screenshot` trong phiên `Neon · HIGH` sẽ re-bill toàn bộ context review theo giá Neon (`$3/$15`) + high thinking! Vì vậy, khi cần interactive `e2e mcp` / browser walk-through lúc review, hãy **ủy quyền click-through & gom `test_lines` / screenshot cho subagent rẻ (`flash` hoặc `Hydrogen · MEDIUM`)** để chỉ nhận về **`UI / E2E Trace`** gọn.
+  - `e2e mcp` tự nó không gọi LLM, **nhưng** mỗi lượt `observe`/`tap`/`screenshot` trong phiên `Neon · HIGH` sẽ re-bill toàn bộ context review theo giá Neon (`$3/$15`) + high thinking! Vì vậy, khi cần interactive `e2e mcp` / browser walk-through lúc review, hãy **ủy quyền click-through & gom `test_lines` / screenshot cho subagent rẻ (Tier 1, `Hydrogen · LOW`)** để chỉ nhận về **`UI / E2E Trace`** gọn.
 
 ### 4.7 `neon-fix` — Sửa Severity 1–2 Test-First & Brief Rewrite
 - **Mục đích:** Sửa các lỗi Severity 1–2 từ `REVIEW.md` theo đúng kỷ luật viết test tái hiện lỗi trước, không nới test, không lặp lại sai lầm cũ.
 - **Khi nào dùng / Không dùng:** Dùng khi `REVIEW.md` có Severity 1–2 > 0; bỏ qua Severity 3 trừ khi được yêu cầu rõ.
-- **Model & Thinking khuyến nghị:** **Gemini 4 Hydrogen · `MEDIUM`/`HIGH`** (escalate **Neon · `XHIGH`** hoặc `/boost` khi dính bug khó).
+- **Model & Thinking khuyến nghị:** Tier 3 · Hydrogen medium/high. Dùng Tier 5 hoặc `/boost` cho bug kẹt sau hai lần thử.
 - **Input / Output:** Đọc `REVIEW.md` + `<SPEC_PATH>`, thực hiện Test-first fix + **Allowlist sync** cuối mỗi round (nếu fix cần mở rộng file, thêm vào `Files Touched` đúng định dạng `` - `path/to/file` — Create|Modify|Delete `` kèm 1 dòng `DECISIONS.md`), trả map `finding # → fix (file:line + test added)`, ≥ 20 dòng cuối `<TEST_CMD>`, và `Next Prompts` nhắc chạy lại `neon-review` ở **thread `Neon · HIGH` mới** để ghi đè `REVIEW.md`.
 - **Mẹo thực chiến (`v2.8.1`–`v2.11.2` Brief Rewrite + Circuit Breakers):**
   - **Brief Rewrite 5 dòng trước Round 2 hoặc Round 3:** *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Chỉ đưa khối 5 dòng gọn: **`FAILED`** (test / finding # + `file:line`), **`EXPECTED`** (hành vi đích từ `<SPEC_PATH>` / test), **`SAW`** (lỗi / hành vi sai thực tế), **`FENCE`** (`owns` + `MUST NOT TOUCH` gồm cả slice đã `PASS` & `DONE WHEN`), **`DEAD ENDS`** (giả thuyết/cách làm vừa fail đã loại trừ) — chỉ nhờ `Hydrogen` tóm tắt nếu log đa file quá dài.
@@ -279,7 +273,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.8 `neon-ship` — Lọc File Tạm, Chốt Docs & Mở Draft PR
 - **Mục đích:** Dọn sạch file tạm workflow, hoàn thiện tài liệu trên diff cuối, chạy `<TEST_CMD>` lần chót, commit theo file chỉ định và mở Draft PR kèm đánh giá rủi ro merge.
 - **Khi nào dùng / Không dùng:** Chỉ chạy khi `REVIEW.md` (hoặc review) đã có **0 finding Severity 1–2**; không tự merge hay push thẳng vào `main` trừ khi được yêu cầu.
-- **Model & Thinking khuyến nghị:** **Gemini 4 Hydrogen · `LOW`/`MEDIUM`** (hoặc **Neon · `LOW`**).
+- **Model & Thinking khuyến nghị:** Tier 2 · Hydrogen low/medium.
 - **Input / Output:**
   - Loại trừ (không stage) `.scratch/`, xóa `HANDOFF.md`, `REVIEW.md`, root `SPEC.md` cũ (giữ `docs/specs/<slug>/{SPEC,MAP,SPEC_AUDIT}.md` nếu repo version specs; chỉ xóa file nháp ngoài `.scratch/specs/` sau khi xác nhận), dọn mọi file stray ngoài allowlist.
   - Cập nhật `README.md` (nếu setup/CLI/API đổi) + **3-line entry trong `CHANGELOG.md`** (hoặc đưa vào PR body nếu repo không có `CHANGELOG.md`), kiểm tra UI strings.
@@ -291,7 +285,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.9 `neon-merge` — Merge An toàn, Sync Local & Dọn Worktree
 - **Mục đích:** Khép kín vòng đời sau `neon-ship`: kiểm tra an toàn target checkout, merge PR hoặc nhánh local vào `<base>`, đồng bộ local checkout/tooling và dọn worktree/branch tạm không mất code.
 - **Khi nào dùng / Không dùng:** Dùng sau khi PR/nhánh đã xanh toàn bộ check và được duyệt merge; không chạy khi `REVIEW.md` còn Severity 1–2 chưa giải quyết.
-- **Model & Thinking khuyến nghị:** **Gemini 4 Hydrogen · `LOW`/`MEDIUM`** (hoặc **Neon · `LOW`** nếu cần xử lý conflict/check).
+- **Model & Thinking khuyến nghị:** Tier 2 · Hydrogen low/medium.
 - **Input / Output:**
   1. **Pre-flight & Dirty Target-Worktree Guard:** kiểm tra `git worktree list`, `REVIEW.md`, `gh pr view --json state,isDraft,mergeStateStatus,statusCheckRollup` (nếu `isDraft: true`, xin xác nhận và chạy `gh pr ready <pr>` trước khi merge), và `git -C <main_worktree> status --untracked-files=all`. Nếu `<main_worktree>` có file sửa chưa commit **chồng lấn** với `<branch>` → **STOP và hỏi** (tuyệt đối không `git reset --hard`); nếu sạch hoặc không chồng lấn, dùng `git merge-tree --write-tree <base> <branch>` để chứng minh merge không conflict trước.
   2. **Merge (PR hoặc Local):** dọn `REVIEW.md`, `HANDOFF.md`, loại trừ `.scratch/` (chỉ xóa file nháp ngoài `.scratch/specs/` sau khi xác nhận); chạy `gh pr merge` (**bỏ `--delete-branch`** nếu worktree khác đang giữ nhánh) rồi `pull --ff-only`, hoặc `git -C <main_worktree> merge --ff-only`/`--no-edit` (chạy lại `<TEST_CMD>` nếu non-FF) và chỉ push khi được duyệt.
@@ -301,7 +295,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 ### 4.10 `neon-handoff` — Bảo toàn Trạng thái qua `/clear` & Quota Limits
 - **Mục đích:** Lưu trạng thái cô đọng để session mới tiếp tục ngay mà không mất dấu `<SPEC_PATH>` / `<MAP_PATH>` hoặc phải đọc lại lịch sử dài.
 - **Khi nào dùng / Không dùng:** Ưu tiên `/compact` trước *(ngoại trừ vòng lặp tối ưu nhanh như `neon-eval` Autoresearch `< 5m` cache TTL: không `/compact` giữa vòng vì làm mất 95% prefix cache — hãy xoay vòng sạch qua `HANDOFF.md` mỗi 15–20 vòng)*; dùng `neon-handoff` khi gần **512K context**, chạm giới hạn 5h/tuần, trước `/clear`, hoặc khi bàn giao một chiều trên Orca. **Chỉ main thread / coordinator được ghi `HANDOFF.md`** (single-writer rule).
-- **Model & Thinking khuyến nghị:** Main thread / Coordinator đang chạy.
+- **Model & Thinking khuyến nghị:** Tier 2 · main thread / coordinator.
 - **Input / Output:** Ghi `HANDOFF.md` (untracked) tại gốc worktree chính/integration gồm: **Active Artifacts** (`<SPEC_PATH>`, `<MAP_PATH>`, `REVIEW.md`), **Done**, **Half-done** (`file:line`), **Blockers & Next Fix**, và **Next 3 commands**. Hỗ trợ mục 5 **Orca full handoff** (`worktree create --no-parent` hoặc `orchestration send --type handoff --body-file`).
 
 ### 4.11 `neon-eval` *(Opt-in)* & Plugin `plugins/neon-eval/`
@@ -344,12 +338,12 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 
 | Thinking Level | Hệ số chi phí tương đối | Dùng khi nào? |
 | :--- | :--- | :--- |
-| `LOW` | **1x** | Scout Phase 0 (`Hydrogen · LOW`), `neon-ship`, `neon-merge` đơn giản |
-| `MEDIUM` | **2.5x** | Thực thi `neon-slice`, worker `/swarm` / `neon-teamwork`, UI click-through `e2e mcp` (`Hydrogen · MEDIUM`) |
-| `HIGH` | **5x** | Mặc định cho **`Neon · HIGH`** ở `neon-plan`, `neon-review`, coordinator `neon-teamwork`, `neon-cleanup`, `neon-init`, `neon-eval` |
-| `XHIGH` | **8.6x** *(~72% đắt hơn `HIGH`)* | **Chỉ** dùng khi `HIGH` thất bại, domain rủi ro cao (auth, billing, migration, concurrency), hoặc final re-review sau fix khó |
+| `LOW` | **1x** | Scout Phase 0 và UI click-through (`Hydrogen · LOW`), `neon-ship`, `neon-merge` đơn giản |
+| `MEDIUM` | **2.5x** | Thực thi `neon-slice`, worker `/swarm` / `neon-teamwork` |
+| `HIGH` | **5x** | Mặc định cho **`Neon · HIGH`** ở `neon-plan`, `neon-review`, coordinator `neon-teamwork`, `neon-eval` |
+| `XHIGH` | **8.6x** *(~72% đắt hơn `HIGH`)* | **Chỉ** dùng cho bug kẹt sau hai lần thử hoặc audit chốt domain rủi ro cao (auth, billing, migration, concurrency) |
 
-- **UI/E2E Cost Rule:** `e2e mcp` tự nó tốn 0 LLM call, nhưng mỗi lượt `observe`/`tap`/`screenshot` trong phiên `Neon · HIGH` sẽ re-bill toàn bộ context review theo đơn giá Neon (`$3/$15`) + high thinking. Luôn chạy test CLI xác định trước (`0` MCP LLM turn), và giao phần click-through lấy `test_lines` / `UI / E2E Trace` / screenshot cho **`Hydrogen · MEDIUM` / `flash`**.
+- **UI/E2E Cost Rule:** `e2e mcp` tự nó tốn 0 LLM call, nhưng mỗi lượt `observe`/`tap`/`screenshot` trong phiên `Neon · HIGH` sẽ re-bill toàn bộ context review theo đơn giá Neon (`$3/$15`) + high thinking. Luôn chạy test CLI xác định trước (`0` MCP LLM turn), và giao phần click-through lấy `test_lines` / `UI / E2E Trace` / screenshot cho **`Hydrogen · LOW` (Tier 1)**.
 
 ### 5.2 Khi nào KHÔNG NÊN chạy `/swarm` hay wave song song?
 

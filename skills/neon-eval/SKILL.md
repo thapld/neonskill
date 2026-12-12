@@ -5,7 +5,7 @@ description: Opt-in harness, lifecycle hooks, reflective memory, tool-trajectory
 
 # Neon Eval (Opt-In Harness, Memory & Golden A/B Evals)
 
-Set up and operate an opt-in continuous-improvement harness around `neonskill` (recommended model: **Gemini 4 Neon · HIGH**). Read [references/harness-and-evals-guide.md](./references/harness-and-evals-guide.md) when configuring hooks, reflective memory, or scheduled A/B tuning in detail.
+Set up and operate an opt-in continuous-improvement harness around `neonskill`. Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude Opus → Codex (`gpt-6.2-sol` or `gpt-6.2-astra`) → Carbon, all at high. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing. Read [references/harness-and-evals-guide.md](./references/harness-and-evals-guide.md) when configuring hooks, reflective memory, or scheduled A/B tuning in detail.
 
 ## 0. Built-In Antigravity Plugin vs. Per-Repo Opt-In Gate (Mandatory)
 
@@ -93,7 +93,7 @@ Strictly **opt-in** for measurable scalar optimization tasks only (never pollute
   2. **Lock Grader + Portable `ratchet.py` & Measure 5-Seed Noise Floor (`σ`)**:
      - Lock both read-only and hash **both `eval.py` and `ratchet.py`** into `~/.cache/neonskill/locks/<repo-hash>.sha256` (outside the repo; `--init-lock` refuses overwrite once `results.tsv` has a baseline unless `--force-relock` is passed):
        `chmod 444 eval.py ratchet.py && python3 ratchet.py --init-lock --baseline --runs 5 --target <target> --direction <lower|higher>` (use `--runs 7` if noisy).
-     - Lock hardware/env before Round 1; require kept wins to clear **`Δ > 1σ`**. Enforce explicit `EXPECTED_CHECKS` inside `eval.py` (loading `target.py` via `load_local_module`), and keep `5–10` unseen cases in `../heldout/` **outside** the repo tree (never inspect during the loop).
+     - Lock hardware/env before Round 1; require kept wins to clear **`Δ > 1σ`**. Enforce explicit `EXPECTED_CHECKS` inside `eval.py` (running `target.py` in an isolated subprocess), and keep `5–10` unseen cases in `../heldout/` **outside** the repo tree (never inspect during the loop).
   3. **30-Second Deliberate-Fail Smoke Test**: make 1 deliberately broken edit to `<target>` → commit → run `python3 ratchet.py --target <target>` → confirm exit **`96` (`GUARD FAIL`)** and automatic **`git reset --hard HEAD~1`** before starting `/goal` or headless loop.
 - **Per-Round Portable Ratchet, Trace-Driven Diagnosis & `near_miss`**:
   - Feed `FAIL_TRACE` (≤240 chars) + `near_miss` rows from `results.tsv` + `strategy.md` into each round (never bare scalars alone) → edit ONLY `<target>` → `git commit -am "exp: <short hypothesis>"` → run `python3 ratchet.py --target <target> --direction <lower|higher>` (executes `python3 -I eval.py` isolated mode to block `PYTHONPATH`/`sitecustomize` monkey-patching and verifies `eval.py`/`ratchet.py` are clean relative to `HEAD`).

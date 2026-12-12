@@ -5,7 +5,7 @@ description: Save concise state, half-done work with file:line, blockers, and th
 
 # Neon Handoff (`HANDOFF.md`)
 
-Preserve momentum across context resets or quota limits following `AGENTS.md` (or `NEON.md`) rules.
+Preserve momentum across context resets or quota limits following `AGENTS.md` (or `NEON.md`) rules. Use Tier 2 routing. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **When to use & single-writer rule**:
    - Prefer `/compact` first when a thread grows long (note Antigravity app's **512K** context ceiling and 5-hour/weekly quota windows); pass a targeted instruction when available (e.g., `/compact Preserve goal, owned paths, shared interfaces, test results, and next unfinished action`) — **except** inside fast-turn optimization loops like `neon-eval` Autoresearch (`< 5m` cache TTL), where compacting breaks the 95% prefix cache: rotate cleanly via `HANDOFF.md` every 15–20 rounds instead.

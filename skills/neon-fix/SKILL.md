@@ -5,7 +5,7 @@ description: Fix severity 1-2 review findings using test-first discipline withou
 
 # Neon Review Fixer
 
-Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · MEDIUM/HIGH**, or allowlisted executor **Claude Sonnet/Opus** / **Codex** / **Carbon**; escalate to **Neon · XHIGH** / **Opus** / **Codex** or Antigravity `/boost` for hard bugs; never `flash_lite`; see `neon-teamwork` & `AGENTS.md` `Allowed Models`).
+Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini 4 Hydrogen · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 or `/boost` only after two genuine failed attempts. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Scope**:
    - Read findings from **`REVIEW.md`** at the current worktree root when findings are not pasted directly in chat, and resolve `<SPEC_PATH>` from `REVIEW.md` (or standard spec paths: explicit path, else active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md`, falling back to legacy root `SPEC.md`; ask if ambiguous) for the 2-strike spec check.
@@ -38,7 +38,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules (recommended mode
 5. **Return**:
    - Map each `REVIEW.md` finding # → fix (`file:line` + test added) and paste **actual test output** (at least the last 20 lines), plus the allowlist check output from step 4.
    - Always include a concise **`Next Prompts`** block populated with real `<SPEC_PATH>` and `<TEST_CMD>`:
-     - **Re-verify fixes** *(in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Codex`** / **`Carbon · HIGH`** / **`Hydrogen · HIGH`**; overwrites `REVIEW.md`)*:
+     - **Re-verify fixes** *(in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Codex`** / **`Carbon · HIGH`**; overwrites `REVIEW.md`)*:
        `Use neon-review to re-verify fixes against REVIEW.md, <SPEC_PATH>, and DECISIONS.md (verify with <TEST_CMD>).`
      - **If 2-strike circuit breaker hit**: output `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
      - **If round 3 ends with remaining severity 1–2 issues**: recommend `Use neon-handoff to save state and blockers into HANDOFF.md, then revisit <SPEC_PATH> with neon-plan.`

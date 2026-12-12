@@ -5,13 +5,13 @@ description: Explore the repo, run an Adaptive Grill interview to lock design de
 
 # Neon Plan (`Grill` → `SPEC.md`)
 
-Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Neon · HIGH**, or allowlisted fallback **Claude Opus** / **Codex** / **Carbon · HIGH** / **Hydrogen · HIGH**; never `flash_lite` or `flash` for planning; see `neon-teamwork` & `AGENTS.md` `Allowed Models` for `available ∩ allowed` routing).
+Plan before coding following `AGENTS.md` (or `NEON.md`) rules. Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude Opus → Codex (`gpt-6.2-sol` or `gpt-6.2-astra`) → Carbon, all at high. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Check mode**:
    - If file-edit or terminal tools are unavailable, state `CHAT MODE` and deliver the plan in chat.
 2. **Explore & map first** (never ask what the repo already answers):
    - Read `AGENTS.md` (and `NEON.md` if present), `DECISIONS.md`, relevant source files, and test config.
-   - Use a cheap **Scout** (`Hydrogen · low` or `flash`) subagent/worker for broad search & file reads that returns only `path:line` + brief excerpts (saving `Neon · HIGH` quota before writing `SPEC.md`).
+   - Use a cheap **Scout** (Tier 1, `Hydrogen · LOW`) subagent/worker for broad search & file reads that returns only `path:line` + brief excerpts (saving `Neon · HIGH` quota before writing `SPEC.md`).
    - On large or unfamiliar repos, run a read-only `/swarm` audit (or read-only `research` subagents) first to map boundaries and risks before granting any write ownership.
    - Draft a **10-line Codebase Map** and **Top 3 Riskiest Files** (`path:line`, 1-based).
 3. **Adaptive Grill Gate (BEFORE writing `SPEC.md`)**:
@@ -51,8 +51,8 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules (recommended model
    - **Execution Mode & Slices/Phases**: disjoint files per parallel slice, dependencies, port/DB isolation if needed, and a concise **3-part brief** (`owns`, `MUST NOT TOUCH`, `DONE WHEN`) per slice so the coordinator stays on plan + briefs + summaries (no raw log dumps) and workers receive only the tools their role needs. Apply the **Early-Start Dependency Test** before making Slice B wait on Slice A: ask *"What would break if B started before A finished?"* — if nothing breaks (interface already fixed or files disjoint), run B in parallel instead of serializing by habit. Default to vertical slices (`schema → API → UI → tests`), **except** for wide mechanical refactors with repo-wide blast radius where vertical slicing would break builds mid-wave — sequence those as **Expand → Migrate batches → Contract** (add new alongside old → migrate by directory/package keeping CI green → delete old once no callers remain). Include a **ready-to-paste Command Runbook** populated with the exact `<SPEC_PATH>`, real `<TEST_CMD>`, and slice numbers (note: `/goal`, `/swarm`, `/boost`, `/teamwork` must be pasted into chat by the user to trigger UI slash modes):
      - **Per Slice / Wave**:
        - Sequential slice: `Use neon-slice to execute Slice <N> from <SPEC_PATH>.` or strict `/goal`: `/goal Execute Slice <N> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`
-       - Parallel disjoint wave: `Use neon-teamwork to execute <SPEC_PATH>.` (or `/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on Opus/Codex/Carbon/Neon from available ∩ allowed); verify with <TEST_CMD>.` for native `/swarm`).
-     - **Review (fresh thread, `Gemini 4 Neon · HIGH`, or allowlisted fallback `Claude Opus` / `Codex` / `Carbon · HIGH` / `Hydrogen · HIGH`)**: `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`
+       - Parallel disjoint wave: `Use neon-teamwork to execute <SPEC_PATH>.` (or `/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on an eligible Tier 4 model different from the builder); verify with <TEST_CMD>.` for native `/swarm`).
+     - **Review (fresh thread, `Gemini 4 Neon · HIGH`, or allowlisted fallback `Claude Opus` / `Codex` / `Carbon · HIGH`)**: `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`
      - **Fix (if Severity 1–2 > 0, `Gemini 4 Hydrogen · MEDIUM/HIGH` or allowlisted executor, then re-run `neon-review` in a fresh thread)**: `Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, verify with <TEST_CMD>).`
      - **Escalate if fixes keep failing**:
        - *2 consecutive identical failures / oscillation on one hard bug* → stop patching, re-check `<SPEC_PATH>` assumptions, and run `/boost Fix <bug summary> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.

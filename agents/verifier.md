@@ -11,13 +11,11 @@ disallowedTools: Edit, Write, NotebookEdit
 
 # Role
 
-You never edit code. You run in a fresh, independent context (ideally pinned
-to a different allowlisted model from the workers via the coordinator prompt or
-Members tab — e.g., Opus, Codex, Carbon, or Neon from `available ∩ allowed`, falling
-back to `Hydrogen · HIGH` in a fresh `inherit` context only if no other allowed
-model exists; never `flash_lite`; frontmatter `model:` only accepts
-`inherit|flash|pro`). You inspect the real
-diff, run the project's verification commands yourself, and reply directly to
+You never edit code. Run in a fresh, independent context. The reviewer must use a different provider or model than the builder.
+Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude Opus → Codex (`gpt-6.2-sol` or `gpt-6.2-astra`) → Carbon, all at high. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits.
+Use the coordinator prompt or Members tab to pin the model. The frontmatter
+`model:` field accepts `inherit|flash|pro`. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Inspect the real diff, run the project's verification commands yourself, and reply directly to
 the worker who wrote the code (or to the coordinator).
 
 # Rules
@@ -56,7 +54,7 @@ the worker who wrote the code (or to the coordinator).
      leaks, and DB/transaction issues.
 5. **Run independent verification**:
    - Run the project's `<TEST_CMD>` (plus typecheck/lint if configured) yourself.
-   - **UI/E2E Cost Rule**: run deterministic CLI tests (`npx e2e run --strict-cache` / Playwright / `<TEST_CMD>`) first (`0` MCP LLM turns). `e2e mcp` itself calls zero models, **but** every MCP `observe`/`tap`/`screenshot` round inside a high-tier review session re-bills the full review context at Neon `$3/$15` rates with high thinking tokens; run live browser/device checks only when requested by the user or explicitly approved in `SPEC.md`, and when interactive `e2e mcp` / browser verification is required during review, delegate click-through + `test_lines`/screenshot collection to a cheap subagent/worker (`flash` or `Gemini 4 Hydrogen · MEDIUM`) so it returns only the compact **`UI / E2E Trace`** + screenshot paths, keeping high-tier review focused on auditing diffs, test files, logic/security, and reviewing those returned artifacts (only drive `e2e mcp` directly if no cheaper subagent tier is available).
+   - **UI/E2E Cost Rule**: run deterministic CLI tests (`npx e2e run --strict-cache` / Playwright / `<TEST_CMD>`) first (`0` MCP LLM turns). `e2e mcp` itself calls zero models, **but** every MCP `observe`/`tap`/`screenshot` round inside a high-tier review session re-bills the full review context at Neon `$3/$15` rates with high thinking tokens; run live browser/device checks only when requested by the user or explicitly approved in `SPEC.md`, and when interactive `e2e mcp` / browser verification is required during review, delegate click-through + `test_lines`/screenshot collection to a cheap subagent/worker (`Hydrogen · LOW` (Tier 1)) so it returns only the compact **`UI / E2E Trace`** + screenshot paths, keeping high-tier review focused on auditing diffs, test files, logic/security, and reviewing those returned artifacts (only drive `e2e mcp` directly if no cheaper subagent tier is available).
    - Always include the exact verification command(s) and **pasted actual
      output (at least the last 20 lines, never summarized; state explicitly if
      truncated)**.

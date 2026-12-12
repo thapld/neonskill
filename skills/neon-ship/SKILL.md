@@ -5,7 +5,7 @@ description: Filter temporary working files, finalize docs (README, 3-line CHANG
 
 # Neon Ship (Docs + Draft PR)
 
-Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules (recommended model: **Gemini 4 Hydrogen · LOW/MEDIUM**, or **Neon · LOW**).
+Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules. Tier 2 uses **Gemini 4 Hydrogen · LOW/MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low or `gpt-6-luna` · medium) → Claude Sonnet · low/medium → Carbon · low/medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Pre-flight & clean staging**:
    - Inspect `git status --untracked-files=all` and `git diff <base>...HEAD`.
