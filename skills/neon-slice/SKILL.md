@@ -7,8 +7,10 @@ description: Execute one slice or phase from SPEC.md in the current worktree wit
 
 Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini 4 Hydrogen · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 only after two genuine failed attempts. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
-1. **Resolve `<SPEC_PATH>` & establish the thread brief** from `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, and `<SPEC_PATH>`:
+1. **Resolve `<SPEC_PATH>` & establish the thread brief**:
+   - **Smart Read (`AGENTS.md` / `NEON.md` & `DECISIONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries).
    - Resolve `<SPEC_PATH>`: use the path passed by the user, else locate the active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md` (falling back to legacy root `SPEC.md` if present; if multiple active specs exist and the target is ambiguous, ask which one before proceeding).
+   - **Scoped `<SPEC_PATH>` reading**: when `<SPEC_PATH>` is `> 15 KB`, read ONLY **Goal**, **Files Touched**, **Risks / What We Will NOT Do**, **Test Plan**, and **your assigned Slice `<N>` section** (via targeted heading/line-range reads) — do NOT load unrelated slices into context.
    - **GOAL**: one sentence for this slice/phase.
    - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>` section, owned files.
    - **DONE WHEN**: `<TEST_CMD>` passes and a new test covers the change.

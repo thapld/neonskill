@@ -119,6 +119,7 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.15.0`**: **Anti-Token-Bloat & Context Hygiene**: (1) **`DECISIONS.md` Compact Format & Rolling Window**: mỗi dòng `≤ 200` ký tự, giữ `DECISIONS.md` `≤ 15 KB / ≤ 60` dòng và lưu trữ entry cũ sang `docs/decisions-archive/YYYY-MM.md` (`neon-init`, `neon-cleanup`, `neon-plan`); (2) **Smart Read (`DECISIONS.md` & `AGENTS.md`/`NEON.md`)**: chỉ đọc `AGENTS.md` (chỉ đọc `NEON.md` nếu thiếu `AGENTS.md` hoặc được trỏ tới, không nạp trùng lặp) và khi `DECISIONS.md` `> 15 KB` / `> 60` dòng chỉ đọc **60 dòng cuối** + `rg`/`grep` theo từ khóa (`neon-plan`, `spec-audit.md`, `neon-slice`, `neon-fix`, `neon-review`, `neon-teamwork`, `@verifier`); (3) **`SPEC.md` Size Budget (`≤ 15–20 KB` / ~350 dòng) & Scoped Slice Reading**: tách schema/payload lớn ra file cùng cấp trong `<spec_dir>/`, chỉ đọc Goal/Files Touched/Risks/Test Plan + slice đang làm/bị chạm (`neon-slice`, `neon-review`, `@verifier`, `neon-teamwork`); (4) **Lean Plugins**: gỡ/không cài `neon-eval` plugin khi không dùng (`--no-plugins` / `--without-eval-plugin`).
 - **`v2.14.1`**: Chuẩn hóa routing 5 tier cho Antigravity, Codex và Claude.
   Thêm thứ tự fallback khi hết quota và bắt buộc chỉ định model, effort khi dispatch Orca.
   Bắt buộc review bằng provider hoặc model khác builder.

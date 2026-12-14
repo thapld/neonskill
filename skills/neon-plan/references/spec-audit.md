@@ -12,7 +12,7 @@ Pre-implementation cold-read check that catches ambiguity, hidden design gaps, a
 ## 2. Fresh-Context Subagent Isolation & Fallback
 
 Spawn **1 read-only fresh-context subagent** (never 2 separate goldfish auditors):
-- **Allowed inputs (worker baseline ONLY)**: `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, `<SPEC_PATH>`, existing `Modify` / `Delete` paths listed in `Files Touched`, and relevant test/build configuration files.
+- **Allowed inputs (worker baseline ONLY)**: `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly), `DECISIONS.md` (if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature's keywords), `<SPEC_PATH>`, existing `Modify` / `Delete` paths listed in `Files Touched`, and relevant test/build configuration files.
 - **Zero planner history**: pass **no** planner conversation history, rationale, grilled Q&A transcripts, or prose summary of intent.
 - **Host-instruction boundary note**: harnesses such as Codex CLI or `agy` automatically load repository/global instruction files (`AGENTS.md`, `GEMINI.md`) into fresh subagents. This is acceptable because implementing workers receive the same baseline; the isolation boundary is **planner-conversation isolation**, not absolute zero-context.
 - **Runtime fallback**: if the host environment lacks a fresh-context subagent tool (for example, standalone Antigravity IDE chat without subagent spawning), skip the audit cleanly and report `Spec audit: NOT RUN (no fresh-context subagent)` at Step 6. **Never** run the audit inside the same planner thread and label it Fresh-Eyes.

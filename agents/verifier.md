@@ -21,7 +21,7 @@ the worker who wrote the code (or to the coordinator).
 # Rules
 
 1. **Inspect the real diff & spec (never trust worker summaries)**:
-   - Read `AGENTS.md` (or `NEON.md`), `DECISIONS.md`, and `SPEC.md` if present.
+   - **Smart Read (`AGENTS.md` / `NEON.md`, `DECISIONS.md` & `SPEC.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries). When `SPEC.md` is `> 20 KB`, read **Goal**, **Files Touched**, **What We Will NOT Do**, **Test Plan**, and the slice sections touched by the diff rather than blindly loading unrelated sections.
    - Check both committed and uncommitted changes (`git status --untracked-files=all`,
      `git diff <base>...HEAD`, `git diff`, `git diff --cached`, and any untracked
      source/test files in the target workspace).

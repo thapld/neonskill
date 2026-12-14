@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v2.14.0 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v2.15.0 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -51,9 +51,9 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc `ORCA agent installe
 | :--- | :--- | :--- | :--- |
 | `AGENTS.md` | Gốc repo | **Có** | `neon-init` / `neon-cleanup`. Plain Markdown, **không YAML frontmatter**, **100% tĩnh** (để Antigravity/T3 Code/Orca tự nạp và giữ implicit prompt caching). |
 | `CLAUDE.md` *(tùy chọn)* | Gốc repo | **Có** | 1 dòng duy nhất chứa `@AGENTS.md` để Claude Code dùng chung rule mà không trùng lặp. |
-| `DECISIONS.md` | Gốc repo | **Có** | `neon-init`, `neon-plan`, `neon-cleanup`. Nhật ký 1 dòng: `- YYYY-MM-DD: <decision> — <why>`. |
+| `DECISIONS.md` | Gốc repo | **Có** | `neon-init`, `neon-plan`, `neon-cleanup`. Nhật ký 1 dòng (`≤ 200` ký tự): `- YYYY-MM-DD: <decision> — <why>`. Giữ `≤ 15 KB / ≤ 60` dòng; xoay vòng entry cũ sang `docs/decisions-archive/YYYY-MM.md`. |
 | `MAP.md` *(tùy chọn)* | `docs/specs/<YYYY-MM-DD-slug>/MAP.md` hoặc `.scratch/specs/<YYYY-MM-DD-slug>/MAP.md` | Tùy repo | `neon-plan` (**Discovery Map / `Fog of war`**). Index độ phân giải thấp cho epic nhiều phiên, khóa **"Plan, don't do"** trước khi gộp sang `SPEC.md`. |
-| `SPEC.md` | `docs/specs/<YYYY-MM-DD-slug>/SPEC.md` hoặc `.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md` *(fallback `SPEC.md` root cũ)* | Tùy repo (`docs/` thường track; `.scratch/` không) | `neon-plan`. Hợp đồng thực thi gồm `Goal`, `Codebase Map`, `Files Touched` (nhãn `Create` / `Modify` / `Delete` dạng `` - `path` — Create|Modify|Delete ``), `Risks Ranked`, `Test Plan & Focused Toolsets`, `What We Will NOT Do`, `Execution Mode & Slices/Phases` + `Command Runbook`. |
+| `SPEC.md` | `docs/specs/<YYYY-MM-DD-slug>/SPEC.md` hoặc `.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md` *(fallback `SPEC.md` root cũ)* | Tùy repo (`docs/` thường track; `.scratch/` không) | `neon-plan`. Hợp đồng thực thi (`≤ 15–20 KB` / ~350 dòng; schema/payload lớn tách ra file cùng cấp trong `<spec_dir>/`) gồm `Goal`, `Codebase Map`, `Files Touched` (nhãn `Create` / `Modify` / `Delete` dạng `` - `path` — Create|Modify|Delete ``), `Risks Ranked`, `Test Plan & Focused Toolsets`, `What We Will NOT Do`, `Execution Mode & Slices/Phases` + `Command Runbook`. |
 | `SPEC_AUDIT.md` *(tùy chọn)* | `<spec_dir>/SPEC_AUDIT.md` | Nằm trong `<spec_dir>` (allowlisted) | `neon-plan` Step `5.5` (**Fresh-Eyes Spec Audit** — lớp audit mù 1 pre-code trước `neon-review`/`@verifier` lớp 2 post-code). |
 | `REVIEW.md` | Gốc worktree | **Không** (untracked) | `neon-review` ghi đè mỗi vòng review. `neon-fix` đọc Severity 1–2 từ đây; `neon-ship` & `neon-merge` tự dọn sạch. |
 | `HANDOFF.md` | Gốc worktree chính / integration | **Không** (untracked, nên vào `.gitignore`) | **Single-writer**: chỉ main thread / coordinator ghi (`neon-handoff` / `neon-teamwork`). Worker song song **cấm** đụng file này. |
@@ -78,7 +78,7 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc `ORCA agent installe
 
 ### 2.1 Cài đặt, Cập nhật & Kiểm tra nhanh
 
-`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.14.1`), danh sách skills, agents, plugins và `updatedAt` (luôn bảo toàn `verifier.md` thuộc về user trừ khi truyền `--force`, và dọn skill/agent/plugin orphan khi `--update`).
+`neonskill` tự ghi `.neonskill.json` trong từng `skillsDir` để theo dõi phiên bản (`v2.15.0`), danh sách skills, agents, plugins và `updatedAt` (luôn bảo toàn `verifier.md` thuộc về user trừ khi truyền `--force`, và dọn skill/agent/plugin orphan khi `--update`).
 
 | Tác vụ | Lệnh `npx` (không cần clone) | Lệnh `./install.sh` (trong repo clone) |
 | :--- | :--- | :--- |
@@ -354,8 +354,9 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 
 ### 5.3 Vệ sinh Prompt Caching, File Repo & Bảo mật
 
-1. **Prompt Caching Hygiene:**
-   - `AGENTS.md` phải tĩnh hoàn toàn; bài học động theo scope đưa vào `team/lessons.md` (opt-in `neon-eval`, giới hạn `<= 25` dòng / `<= 2400` ký tự) hoặc `DECISIONS.md`.
+1. **Prompt Caching & Context Budget Hygiene (`v2.15.0`):**
+   - `AGENTS.md` phải tĩnh hoàn toàn (và gỡ bỏ `NEON.md` trùng lặp sau khi đã gộp vào `AGENTS.md` — không bao giờ nạp cả hai song song); bài học động theo scope đưa vào `team/lessons.md` (opt-in `neon-eval`, giới hạn `<= 25` dòng / `<= 2400` ký tự) hoặc `DECISIONS.md` (`≤ 15 KB / ≤ 60` dòng, mỗi dòng `≤ 200` ký tự; xoay vòng entry cũ sang `docs/decisions-archive/YYYY-MM.md`; khi `> 15 KB` chỉ đọc 60 dòng cuối + `rg`/`grep`).
+   - Giữ `SPEC.md` `≤ 15–20 KB` (~350 dòng; tách schema/payload lớn ra file cùng cấp trong `<spec_dir>/`) và đọc theo phạm vi slice (`neon-slice`, `neon-review`, `@verifier`, `neon-teamwork`). Không cài `neon-eval` plugin khi không dùng (`--no-plugins` / `--without-eval-plugin`).
    - Không cắt lịch sử hội thoại sớm; dùng `/btw <câu hỏi>` cho các câu hỏi phụ; gom các tool result nhỏ để tránh re-bill đuôi `< ~2,050` tokens.
 2. **Whitelist File Hygiene (`$TMPDIR`):**
    - Mọi script thăm dò (`probe`, `repro`, `debug`), check ad-hoc chạy inline (`node -e`, `python3 -c`) hoặc đặt trong `$TMPDIR` ngoài repo.
