@@ -17,13 +17,14 @@ Spawn **1 read-only fresh-context subagent** (never 2 separate goldfish auditors
 - **Host-instruction boundary note**: harnesses such as Codex CLI or `agy` automatically load repository/global instruction files (`AGENTS.md`, `GEMINI.md`) into fresh subagents. This is acceptable because implementing workers receive the same baseline; the isolation boundary is **planner-conversation isolation**, not absolute zero-context.
 - **Runtime fallback**: if the host environment lacks a fresh-context subagent tool (for example, standalone Antigravity IDE chat without subagent spawning), skip the audit cleanly and report `Spec audit: NOT RUN (no fresh-context subagent)` at Step 6. **Never** run the audit inside the same planner thread and label it Fresh-Eyes.
 
-## 3. Four Audit Checks (`No chitchat`)
+## 3. Five Audit Checks (`No chitchat`)
 
-Instruct the subagent to stay terse and evaluate only these 4 checks:
+Instruct the subagent to stay terse and evaluate only these 5 checks:
 1. **Paraphrase First**: Write 3–5 plain sentences explaining what `<SPEC_PATH>` builds and how its parts connect. If any section is too vague or contradictory to paraphrase, flag it as **Blocker**. Always surface this paraphrase to the user at Step 6 so the author can spot intent drift early.
 2. **Zero-Decision Rule**: Verify each slice's 3-part brief (`owns`, `MUST NOT TOUCH`, `DONE WHEN`) gives an implementing worker everything needed without inventing architecture, API shapes, schemas, or error-handling choices.
 3. **Codebase Grounding**: Confirm existing files, symbol names, and current behaviors referenced for `Modify` or `Delete` entries match the repository. Never flag proposed `Create` paths as missing-reference defects.
 4. **Build & Test Coverage**: Confirm `<TEST_CMD>` and any build commands actually compile, bundle, or test the modules touched by the spec.
+5. **Spec Size Budget (`≤ 25 KB` recommended / `≤ 40 KB` hard cap)**: Verify `<SPEC_PATH>` byte size (`wc -c <SPEC_PATH>`). Flag `> 40 KB` as a **Major** finding requiring splitting bulky code blocks, mock payloads, SQL/schema dumps, or per-slice reference matrices into sibling `<spec_dir>/` files before approval (and note `> 25 KB` as a Minor recommendation if easily trimmable).
 
 ## 4. Output Format & Citation Rule
 
