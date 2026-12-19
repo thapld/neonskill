@@ -5,7 +5,7 @@ description: Execute one slice or phase from SPEC.md in the current worktree wit
 
 # Neon Slice Executor
 
-Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini 4 Hydrogen · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 only after two genuine failed attempts. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini Helium · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 only after two genuine failed attempts. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Resolve `<SPEC_PATH>` & establish the thread brief**:
    - **Smart Read (`AGENTS.md` / `NEON.md` & `DECISIONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries; hard cap is `20 KB` — do not append beyond it without archiving).
@@ -49,7 +49,7 @@ Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses
 5. **Return**:
    - Changed files (`file:line`), **actual pasted test output** (at least the last 20 lines, never summarized; state explicitly if output was truncated), and any blockers or open doubts.
    - Always include a concise **`Next Prompts`** block tailored to what finished (populated with real `<SPEC_PATH>`, `<TEST_CMD>`, and `<N+1>` if another slice remains):
-     - **UI check** *(if UI/frontend changed and still needs an interactive `e2e mcp` / browser check before review — recommend **`Gemini 4 Hydrogen · LOW`** to save `Neon` quota)*:
+     - **UI check** *(if UI/frontend changed and still needs an interactive `e2e mcp` / browser check before review — recommend **`Gemini Helium · LOW`** to save `Neon` quota)*:
        `Verify the <feature> UI flow at <URL> via e2e mcp (engine @e2e-dev/web or @e2e-dev/mobile), convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), and run <TEST_CMD>.`
      - **Next slice** *(if remaining)*:
        `Use neon-slice to execute Slice <N+1> from <SPEC_PATH> (verify with <TEST_CMD>).` *(or `/goal Execute Slice <N+1> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`)*

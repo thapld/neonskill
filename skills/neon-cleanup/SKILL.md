@@ -5,7 +5,7 @@ description: Read-only audit of repo clutter (agent debris, scattered plans/docs
 
 # Neon Cleanup (Audit → Plan → Safe Clean → Standardize)
 
-Declutter an existing or messy repository before standardizing it with `neon-init`. Tier 2 uses **Gemini 4 Hydrogen · MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low/medium) → Claude Sonnet · medium → Carbon · medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Declutter an existing or messy repository before standardizing it with `neon-init`. Tier 2 uses **Gemini Helium · MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low/medium) → Claude Sonnet · medium → Carbon · medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Read-only Audit — touch nothing first**:
    - Run this skill's bundled read-only script `scripts/audit-clutter.sh` against the repo root (if the script is unavailable in the current environment, run equivalent read-only `git status --untracked-files=all --short` and `find` scans). Make **zero** file edits or deletions during this step.

@@ -5,7 +5,7 @@ description: Safely merge an approved PR or verified feature branch into the tar
 
 # Neon Merge (Merge + Local Sync + Worktree Cleanup)
 
-Land a verified PR or feature branch cleanly following `AGENTS.md` (or `NEON.md`) autonomy gates. Tier 2 uses **Gemini 4 Hydrogen · LOW/MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low or `gpt-6-luna` · medium) → Claude Sonnet · low/medium → Carbon · low/medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Land a verified PR or feature branch cleanly following `AGENTS.md` (or `NEON.md`) autonomy gates. Tier 2 uses **Gemini Helium · LOW/MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low or `gpt-6-luna` · medium) → Claude Sonnet · low/medium → Carbon · low/medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Pre-flight Safety & Approval Gate** *(treat merge, push, and branch/worktree deletion as high-impact actions)*:
    - Inspect `git worktree list`, current branch, `git status --untracked-files=all`, and target `<base>` branch (default `main`/`master` or user-specified).

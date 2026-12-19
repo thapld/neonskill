@@ -25,13 +25,13 @@ Coordinate parallel or large-scale `SPEC.md` execution. Tier 4 uses **Gemini 4 N
    - Parallel slices **must** touch disjoint files (and use distinct ports/DBs when running services).
    - Serialize overlapping or schema/API-dependent slices into sequential waves.
 4. **Phase 0 (Read-only Discovery, optional for large/unfamiliar repos)**:
-   - Use a cheap **Scout** (Tier 1, `Hydrogen · LOW`) subagent/worker (or read-only audit `/swarm`) for broad search & file reads that returns only `path:line` + brief excerpts in a **ranked summary** before granting write ownership or spawning write workers.
+   - Use a cheap **Scout** (Tier 1, `Helium · LOW`) subagent/worker (or read-only audit `/swarm`) for broad search & file reads that returns only `path:line` + brief excerpts in a **ranked summary** before granting write ownership or spawning write workers.
 5. **Capability Check, Allowlisted Model Routing (`available ∩ allowed`) & Cost Guard**:
    - **Inspect live capabilities first**: call `orchestrator_capabilities` once in T3 Code, run `ORCA agent installed --json` in Orca (`--environment local` when local), or check visible runtime options in Antigravity / Claude Code.
    - **Allowlist-First Intersection (`available ∩ allowed`, fail-closed)**:
      - If `AGENTS.md` defines `Allowed Models` / `Model Routing`, use **only** that explicit allowlist in its priority order (never auto-enable unlisted providers/models).
      - Otherwise apply the tier mapping in [references/model-routing.md](./references/model-routing.md).
-     - **Quota-exhausted fallback**: Tiers 1–3 use Hydrogen → standalone Codex → standalone Claude → Carbon at tier-appropriate effort. Never route routine Tiers 1–3 to Neon. Tier 4 uses Neon → standalone Claude Opus → Codex → Carbon at high. If no eligible model remains, stop and ask the user which model/provider to authorize.
+     - **Quota-exhausted fallback**: Tiers 1–3 use Helium → standalone Codex → standalone Claude → Carbon at tier-appropriate effort. Never route routine Tiers 1–3 to Neon. Tier 4 uses Neon → standalone Claude Opus → Codex → Carbon at high. If no eligible model remains, stop and ask the user which model/provider to authorize.
    - Warn the user before launching a wide parallel wave (4–5x quota burn) or `XHIGH` fan-out (cost curve: `low` 1x, `medium` 2.5x, `high` 5x, `xhigh` 8.6x — ~72% more than `high`; default coordinator/reviewer to **HIGH** and reserve **XHIGH** for stuck/high-risk gates), keep worker reports short and structured (worker output tokens dominate swarm cost), batch tiny tool results (avoiding `< ~2,050`-token tail re-billing in agent loops), avoid premature history trimming (preserving 95% implicit prompt caching), check `/usage` before spawning new waves, and note that workers paused on quota limits do not auto-resume when quota resets (ping or switch model).
    - Opt-in `neon-eval`: use `neon-eval` only when tracking `team/lessons.md`, `team/failures.jsonl`, or golden A/B eval runs.
    - Collect non-urgent items requiring user approval (paid installs, migrations, pushes, destructive actions) into **one batch list** instead of interrupting repeatedly.
@@ -42,7 +42,7 @@ Coordinate parallel or large-scale `SPEC.md` execution. Tier 4 uses **Gemini 4 N
 ## 2A. Spawn Parallel Workers — T3 Code Worktree Mode
 For each independent slice in the current wave, launch `delegate_task` with:
 - **Isolation**: `isolation: "worktree"` (each slice gets its own worktree and branch).
-- **Target**: select Tier 3 from `orchestrator_capabilities ∩ allowed` (e.g., `providerInstanceId: "antigravity"` and `model: "gemini-4-hydrogen"` at verified `medium` thinking, or `high` for hard slices). Use the Tier 3 quota order for installed, allowed providers.
+- **Target**: select Tier 3 from `orchestrator_capabilities ∩ allowed` (e.g., `providerInstanceId: "antigravity"` and `model: "gemini-helium"` at verified `medium` thinking, or `high` for hard slices). Use the Tier 3 quota order for installed, allowed providers.
 - **Brief** (include all fields in `task`):
   - **GOAL**: one sentence for this slice (`<TEST_CMD>` passes + new test, matching `/goal` discipline).
   - **CONTEXT**: `AGENTS.md`/`NEON.md`, `DECISIONS.md`, `<SPEC_PATH>` section, and exact `owns` file boundaries (summary-only — omit full raw logs or unrelated files).
@@ -78,16 +78,16 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 1. Run `neon-review` in a **fresh** reviewer/worker on the integration branch against `<SPEC_PATH>` (committed + uncommitted diff, never builder summaries; `neon-review` outputs in chat and writes findings to `REVIEW.md`).
    - **Independent routing**: The reviewer must use a different provider or model than the builder. In T3 Code, filter Tier 4 choices against `orchestrator_capabilities ∩ allowed` and the builder model.
    - **Orca**: start a fresh reviewer (`worker-start --worktree current --agent <id> --model <id> --effort <level> --json`) with an eligible Tier 4 choice and apply Section 2B if rejected.
-   - **UI/E2E cost guard**: if UI changed and still needs a live walk-through before/alongside review, dispatch a **`Hydrogen · LOW` (Tier 1)** UI runner first to collect `UI / E2E Trace` + promote deterministic tests before `Neon · HIGH` reviews.
+   - **UI/E2E cost guard**: if UI changed and still needs a live walk-through before/alongside review, dispatch a **`Helium · LOW` (Tier 1)** UI runner first to collect `UI / E2E Trace` + promote deterministic tests before `Neon · HIGH` reviews.
 2. If `severity 1–2` findings exist in `REVIEW.md`:
-   - Fix small ones directly or delegate `neon-fix` (reads `REVIEW.md`), always writing a failing test first without loosening existing tests. Apply **Freeze What Passed** (freeze `PASS` slices/files as read-only `MUST NOT TOUCH` and re-run **only** the failing slice/worker), and before Round 2 or Round 3 retries, rewrite the fix brief per `neon-fix`'s 5-line `FAILED / EXPECTED / SAW / FENCE / DEAD ENDS` format (use `Hydrogen` distillation only for large multi-file failure logs).
+   - Fix small ones directly or delegate `neon-fix` (reads `REVIEW.md`), always writing a failing test first without loosening existing tests. Apply **Freeze What Passed** (freeze `PASS` slices/files as read-only `MUST NOT TOUCH` and re-run **only** the failing slice/worker), and before Round 2 or Round 3 retries, rewrite the fix brief per `neon-fix`'s 5-line `FAILED / EXPECTED / SAW / FENCE / DEAD ENDS` format (use `Helium` distillation only for large multi-file failure logs).
    - Re-verify with a fresh review (overwriting `REVIEW.md`), capped at **3 rounds**. If the same `SAW` repeats twice across rounds, stop patching, re-check `<SPEC_PATH>`, and consider recommending `/boost` for hard bugs. If severity 1–2 issues remain after round 3, log blockers in `HANDOFF.md`, stop, and report to the user.
 3. **Ready-to-paste `Next Prompts`** (populated with real `<SPEC_PATH>` and `<TEST_CMD>`):
-   - **UI walk-through first** *(if UI changed and needs live verification before/alongside review, on **`Hydrogen · LOW` (Tier 1)**)*:
+   - **UI walk-through first** *(if UI changed and needs live verification before/alongside review, on **`Helium · LOW` (Tier 1)**)*:
      `Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), collect UI / E2E Trace, and run <TEST_CMD>.`
    - **Combined diff review** *(fresh Tier 4 thread on a different provider or model from the builder)*:
      `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`
-   - **If `severity 1–2 > 0` after review** *(**`Gemini 4 Hydrogen · MEDIUM/HIGH`** or allowlisted executor)*:
+   - **If `severity 1–2 > 0` after review** *(**`Gemini Helium · MEDIUM/HIGH`** or allowlisted executor)*:
      `Use neon-fix to resolve severity 1–2 findings from REVIEW.md against <SPEC_PATH> (verify with <TEST_CMD>).`
    - **If `severity 1–2 = 0` after review**:
      `Use neon-ship to clean temp files, finalize docs, and open the draft PR (verify with <TEST_CMD>).`

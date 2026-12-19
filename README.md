@@ -1,6 +1,6 @@
 # neonskill
 
-Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini 4 Hydrogen** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`), **Claude Code** (`~/.claude`) và **Codex CLI / App** (`~/.codex`), tích hợp sẵn với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini Helium** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`), **Claude Code** (`~/.claude`) và **Codex CLI / App** (`~/.codex`), tích hợp sẵn với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
 
 > **Tài liệu đầy đủ (Tiếng Việt + Prompt tiếng Anh copy-paste):**
 > - **Playbook từ A → Z:** [docs/GUIDE.md](./docs/GUIDE.md) · hoặc chạy `npx github:thapld/neonskill --guide` / `node bin/cli.mjs --guide`
@@ -87,13 +87,13 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ## 10-Second Quick Router (Gặp tình huống gì → gọi skill nào)
 
-> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Hydrogen → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](./skills/neon-teamwork/references/model-routing.md).
+> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](./skills/neon-teamwork/references/model-routing.md).
 
 ```markdown
 ## Allowed Models
-- Tier 1 (Scout, UI): Hydrogen low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
-- Tier 2 (light ops): Hydrogen low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
-- Tier 3 (execution, fixes): Hydrogen medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
+- Tier 1 (Scout, UI): Helium low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
+- Tier 2 (light ops): Helium low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
+- Tier 3 (execution, fixes): Helium medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
 - Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex gpt-6.2-sol or gpt-6.2-astra high → Carbon high.
 - Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex gpt-6.2-sol or gpt-6.2-astra xhigh.
 - Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
@@ -102,15 +102,15 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 | Gặp tình huống gì? | Gọi ngay | Model & Thinking khuyến nghị |
 | :--- | :--- | :--- |
-| Repo cũ bừa bộn rác agent, `PLAN`/`NOTES` rải rác, nhiều steering file chồng chéo | `/neon-cleanup` | Tier 2 · Hydrogen medium |
-| Repo mới hoặc cần chuẩn hóa/nâng cấp `AGENTS.md` + `DECISIONS.md` | `/neon-init` | Tier 2 · Hydrogen medium |
+| Repo cũ bừa bộn rác agent, `PLAN`/`NOTES` rải rác, nhiều steering file chồng chéo | `/neon-cleanup` | Tier 2 · Helium medium |
+| Repo mới hoặc cần chuẩn hóa/nâng cấp `AGENTS.md` + `DECISIONS.md` | `/neon-init` | Tier 2 · Helium medium |
 | Cần thiết kế tính năng, sửa kiến trúc, hoặc ép Discovery Map (`Fog of war`) trước khi code | `/neon-plan` *(+ `/grill-me`)* | Tier 1 Scout → Tier 4 Planner |
-| Thực thi 1 slice tuần tự trong worktree (`+ /goal` nếu slice dài) | `neon-slice` *(hoặc `/goal`)* | Tier 3 · Hydrogen medium/high |
+| Thực thi 1 slice tuần tự trong worktree (`+ /goal` nếu slice dài) | `neon-slice` *(hoặc `/goal`)* | Tier 3 · Helium medium/high |
 | Chạy song song nhiều slice disjoint files / nhiều milestone | `neon-teamwork` *(hoặc `/swarm`, `/teamwork`)* | Tier 4 coordinator · Tier 3 workers |
 | Audit combined diff (committed + untracked), mở file test trước khi merge | `neon-review` *(thread mới)* | Tier 4 · review độc lập |
 | Sửa lỗi Severity 1–2 trong `REVIEW.md` theo test-first (`+ /boost` nếu kẹt 2 lần) | `neon-fix` *(hoặc `/boost`)* | Tier 3 · Tier 5 nếu kẹt sau 2 lần |
-| Lọc file tạm, chốt docs (`README` + 3-line `CHANGELOG`), mở Draft PR | `neon-ship` | Tier 2 · Hydrogen low/medium |
-| Merge PR/nhánh vào `main`, bảo vệ checkout bẩn, sync local & dọn worktree | `neon-merge` | Tier 2 · Hydrogen low/medium |
+| Lọc file tạm, chốt docs (`README` + 3-line `CHANGELOG`), mở Draft PR | `neon-ship` | Tier 2 · Helium low/medium |
+| Merge PR/nhánh vào `main`, bảo vệ checkout bẩn, sync local & dọn worktree | `neon-merge` | Tier 2 · Helium low/medium |
 | Gần chạm 512K context / quota 5h, trước `/clear`, hoặc full handoff trên Orca | `/compact` → `neon-handoff` | Tier 2 · main thread / coordinator |
 | Xây AI agent product hoặc chạy vòng tối ưu scalar `Autoresearch` (`team/`, `evals/`, `program.md`) | `/neon-eval` *(opt-in)* | Tier 4 · Neon high |
 | Review read-only độc lập cho `/swarm` workers | `@verifier` (`agents/verifier.md`) | Context mới · khác model worker (`available ∩ allowed`) |
@@ -119,6 +119,7 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v2.16.0`**: Thay **`Gemini 4 Hydrogen` (`gemini-4-hydrogen`)** bằng **`Gemini Helium` (`gemini-helium`)** làm model Gemini chính cho **Tier 1–3** (Scout/UI click-through, light ops `ship`/`merge`/`init`/`cleanup`/`handoff`, execution & fixes `slice`/`fix`/`/swarm`/`neon-teamwork`). Exact CLI ID là **`gemini-helium`** (KHÔNG phải `gemini-4-helium`), hỗ trợ efforts `low | medium | high | xhigh` (`agy models`: `gemini-helium-low`, `gemini-helium-medium`, `gemini-helium-high`, `gemini-helium-xhigh`); `gemini-4-hydrogen` được giữ làm optional legacy fallback phía sau `gemini-4-carbon`. Giữ nguyên Tier 4–5, cấm Neon ở Tier 1–3, và giữ nguyên 2-tier context budgets (`v2.15.1`).
 - **`v2.15.1`**: **2-Tier Context & Token-Budget Policy**: chuẩn hóa ngưỡng 2 tầng cho `DECISIONS.md` (**khuyến nghị `≤ 15 KB / ≤ 60` dòng**, **hard cap `20 KB`** — vượt `20 KB` bắt buộc xoay vòng entry cũ sang `docs/decisions-archive/YYYY-MM.md`; `neon-review` gắn cờ Severity 3 nếu `> 20 KB`) và `SPEC.md` (**khuyến nghị `≤ 25 KB`**, **hard cap `40 KB`** — bổ sung cổng kiểm tra `wc -c <SPEC_PATH>` trước Step 6 trong `neon-plan` và kiểm tra trong `spec-audit.md`, bắt buộc tách code/payload/SQL/matrix lớn ra file cùng cấp trong `<spec_dir>/` nếu `> 40 KB`, đồng bộ ngưỡng đọc theo slice `> 25 KB` ở `neon-slice`, `neon-review`, `@verifier`, `neon-teamwork`).
 - **`v2.15.0`**: **Anti-Token-Bloat & Context Hygiene**: (1) **`DECISIONS.md` Compact Format & Rolling Window**: mỗi dòng `≤ 200` ký tự, giữ `DECISIONS.md` `≤ 15 KB / ≤ 60` dòng và lưu trữ entry cũ sang `docs/decisions-archive/YYYY-MM.md` (`neon-init`, `neon-cleanup`, `neon-plan`); (2) **Smart Read (`DECISIONS.md` & `AGENTS.md`/`NEON.md`)**: chỉ đọc `AGENTS.md` (chỉ đọc `NEON.md` nếu thiếu `AGENTS.md` hoặc được trỏ tới, không nạp trùng lặp) và khi `DECISIONS.md` `> 15 KB` / `> 60` dòng chỉ đọc **60 dòng cuối** + `rg`/`grep` theo từ khóa (`neon-plan`, `spec-audit.md`, `neon-slice`, `neon-fix`, `neon-review`, `neon-teamwork`, `@verifier`); (3) **`SPEC.md` Size Budget (`≤ 15–20 KB` / ~350 dòng) & Scoped Slice Reading**: tách schema/payload lớn ra file cùng cấp trong `<spec_dir>/`, chỉ đọc Goal/Files Touched/Risks/Test Plan + slice đang làm/bị chạm (`neon-slice`, `neon-review`, `@verifier`, `neon-teamwork`); (4) **Lean Plugins**: gỡ/không cài `neon-eval` plugin khi không dùng (`--no-plugins` / `--without-eval-plugin`).
 - **`v2.14.1`**: Chuẩn hóa routing 5 tier cho Antigravity, Codex và Claude.

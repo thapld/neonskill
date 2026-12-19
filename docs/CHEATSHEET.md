@@ -6,14 +6,14 @@
 
 ## 1. Prompt Copy-Paste Theo Từng Pha
 
-> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Hydrogen → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
-**Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Hydrogen + Claude Opus / Codex`):**
+**Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Helium + Claude Opus / Codex`):**
 ```markdown
 ## Allowed Models
-- Tier 1 (Scout, UI): Hydrogen low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
-- Tier 2 (light ops): Hydrogen low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
-- Tier 3 (execution, fixes): Hydrogen medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
+- Tier 1 (Scout, UI): Helium low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
+- Tier 2 (light ops): Helium low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
+- Tier 3 (execution, fixes): Helium medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
 - Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex gpt-6.2-sol or gpt-6.2-astra high → Carbon high.
 - Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex gpt-6.2-sol or gpt-6.2-astra xhigh.
 - Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
@@ -59,14 +59,14 @@ Use neon-slice to execute Slice <N> from <SPEC_PATH> (verify with <TEST_CMD>, ze
 Use neon-teamwork to execute <SPEC_PATH> across disjoint slices (coordinator keeps 3-part briefs + summaries only, verify with <TEST_CMD>).
 ```
 ```text
-/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini 4 Hydrogen, @verifier on an eligible Tier 4 model different from the builder); verify with <TEST_CMD>.
+/swarm Execute disjoint slices in <SPEC_PATH> (workers on Gemini Helium, @verifier on an eligible Tier 4 model different from the builder); verify with <TEST_CMD>.
 ```
 ```text
 /teamwork <multi-milestone goal> — follow <SPEC_PATH> and AGENTS.md
 ```
 *(v2.11.2: **Freeze What Passed** — khóa read-only/`MUST NOT TOUCH` các slice đã `PASS`, chỉ chạy lại slice đang fail.)*
 
-### 6) Kiểm thử UI E2E tiết kiệm quota (`Hydrogen · LOW`)
+### 6) Kiểm thử UI E2E tiết kiệm quota (`Helium · LOW`)
 ```text
 Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), collect UI / E2E Trace, and run <TEST_CMD>.
 ```
@@ -132,7 +132,7 @@ Use neon-merge to merge this PR/branch into <base>, sync local checkout & toolin
 | **`neon-merge` chặn merge hoặc lỗi xóa worktree / nhánh** | `<main_worktree>` đang có sửa đổi bẩn chồng lấn, hoặc truyền `--delete-branch` trên worktree `main`, hoặc chưa merge hết commit | Không bao giờ `git reset --hard` hay `git branch -D`. Kiểm tra `git -C <main_worktree> status`, dùng `git merge-tree --write-tree`, verify `merge-base --is-ancestor`, rồi dọn từ `<main_worktree>` (`orca worktree rm --worktree "id:..." --delete-branch` chỉ trên nhánh feature, **không** trên `main` và không tự xóa chính worker đang chạy). |
 | **Claude Code không đọc `AGENTS.md` hoặc sợ đụng `~/.claude/skills/synced`** | Claude Code mặc định đọc `CLAUDE.md` | Tạo file `CLAUDE.md` đúng 1 dòng `@AGENTS.md`. Cài bằng `neonskill --claude` / `--target all` hoàn toàn không đụng `~/.claude/skills/synced/` hay `~/.claude/plugins/`. |
 | **Codex CLI / App chưa thấy `neon-*` hoặc lo chạm `~/.codex/skills/.system/`** | Chưa đồng bộ target `codex` hoặc phiên Codex cũ chưa reload | Chạy `npx --yes github:thapld/neonskill#main --codex` (hoặc `--target all`) và mở session Codex mới. Codex tự đọc `AGENTS.md` ở gốc repo và gọi skill bằng `$neon-plan`, `$neon-slice`, ...; `.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` và SQLite luôn được giữ nguyên. |
-| **Neon trên Antigravity tốn kém bất thường hoặc suy luận nông hơn kỳ vọng** | Antigravity app có thể mặc định Neon ở `medium`, hoặc `e2e mcp` chạy trực tiếp trong phiên `Neon · HIGH` | Chủ động chọn **`Neon · HIGH`** cho plan/review (tránh `XHIGH` 8.6x khi không cần); giao click-through `e2e mcp` cho **`Hydrogen · LOW`**; tắt MCP dư thừa; kiểm tra `/usage`. |
+| **Neon trên Antigravity tốn kém bất thường hoặc suy luận nông hơn kỳ vọng** | Antigravity app có thể mặc định Neon ở `medium`, hoặc `e2e mcp` chạy trực tiếp trong phiên `Neon · HIGH` | Chủ động chọn **`Neon · HIGH`** cho plan/review (tránh `XHIGH` 8.6x khi không cần); giao click-through `e2e mcp` cho **`Helium · LOW`**; tắt MCP dư thừa; kiểm tra `/usage`. |
 | **Agent bị kẹt ở `Stop` hook hoặc không kích hoạt `neon-eval`** | Repo chưa bật `"neonEval": true` + `"stopHook": true` trong `team/harness.json`, chưa trust SHA-256 (`--trust-harness`), hoặc `Stop` hook chạy cho suite `> 15s` | Cài plugin với `--with-eval-plugin`; đặt `"neonEval": true` + `"stopHook": false` cho suite nặng, hoặc chạy `neonskill --trust-harness .` cho unit test `< 15s`; tắt toàn cục bằng `--without-eval-plugin` hoặc `agy plugin disable neon-eval`. |
-| **`Unknown model ID: gemini-4-neon` (hoặc `providerRejected` khi spawn worker Orca / T3 Code)** | Tài khoản không có `gemini-4-neon` hoặc skill/prompt hardcode model ngoài `available ∩ allowed` | Kiểm tra `orchestrator_capabilities` (T3) hoặc `ORCA agent installed --json` (Orca) và khai báo `Allowed Models` trong `AGENTS.md`. Trên Orca, chạy `orca orchestration worker-release --dispatch <id>` + dọn worktree dư rồi retry **1 lần** sang lựa chọn tiếp theo trong `available ∩ allowed` (`--agent claude` cho Opus, `--agent codex`, hoặc `--agent antigravity --model gemini-4-hydrogen --effort high`); dừng hỏi nếu giao rỗng. |
+| **`Unknown model ID: gemini-4-neon` (hoặc `providerRejected` khi spawn worker Orca / T3 Code)** | Tài khoản không có `gemini-4-neon` hoặc skill/prompt hardcode model ngoài `available ∩ allowed` | Kiểm tra `orchestrator_capabilities` (T3) hoặc `ORCA agent installed --json` (Orca) và khai báo `Allowed Models` trong `AGENTS.md`. Trên Orca, chạy `orca orchestration worker-release --dispatch <id>` + dọn worktree dư rồi retry **1 lần** sang lựa chọn tiếp theo trong `available ∩ allowed` (`--agent claude` cho Opus, `--agent codex`, hoặc `--agent antigravity --model gemini-helium --effort high`); dừng hỏi nếu giao rỗng. |
 | **`npx github:thapld/neonskill --update` vẫn chạy bản cũ** | `npx` giữ cache bản tải trước đó | Chạy `npx --yes github:thapld/neonskill#main --update` (hoặc `npx --ignore-existing github:thapld/neonskill#main --update`) rồi xác nhận bằng `--check`. |

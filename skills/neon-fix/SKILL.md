@@ -5,7 +5,7 @@ description: Fix severity 1-2 review findings using test-first discipline withou
 
 # Neon Review Fixer
 
-Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini 4 Hydrogen · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 or `/boost` only after two genuine failed attempts. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini Helium · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 or `/boost` only after two genuine failed attempts. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 
 1. **Scope**:
    - **Smart Read (`AGENTS.md` / `NEON.md` & `DECISIONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries; hard cap is `20 KB` — never touch unrelated archive files in `neon-fix` unless requested).
@@ -24,7 +24,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Ge
      - `SAW`: exact observed error / wrong behavior
      - `FENCE`: `owns` + strict `MUST NOT TOUCH` (including any frozen green slices) & `DONE WHEN`
      - `DEAD ENDS`: ruled-out prior hypothesis / failed attempt
-     *(Keep it lightweight: tighten inline as coordinator/fixer; optionally delegate brief distillation to `Hydrogen` only for large multi-file failure logs — never add ceremony for trivial fixes.)*
+     *(Keep it lightweight: tighten inline as coordinator/fixer; optionally delegate brief distillation to `Helium` only for large multi-file failure logs — never add ceremony for trivial fixes.)*
    - **Deep Debugging ("Measure before you theorize")**: For stubborn performance or environment-specific findings, measure and table each stage's timing (including OS, disk, mount, DNS, and CPU layers) before theorizing or patching (*"if you did not measure it, say 'not measured'"*).
    - **2-strike circuit breaker**: If the **same `SAW` repeats twice** (the loop stopped learning), a finding oscillates between 2 approaches, or it involves a hard bug (race condition, algorithmic flaw, deep state bug), **stop patching lines** (never adjust `temperature`):
      1. Step back and check whether `<SPEC_PATH>` or the slice design has a broken assumption.
