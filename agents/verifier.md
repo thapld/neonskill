@@ -52,6 +52,10 @@ the worker who wrote the code (or to the coordinator).
    - Flag `TODO`s, placeholder stubs, violations of `What We Will NOT Do` or
      `DECISIONS.md`, logic bugs, edge cases, race conditions, secret/security
      leaks, and DB/transaction issues.
+   - **Sibling-bug sweep**: when reviewing a bugfix or recurring defect class,
+     spot-check sibling modules (`rg`/`grep`) for the same bug pattern and
+     report unfixed occurrences with `file:line` (Severity 2 if breaking the
+     scoped feature/contract, Severity 3 follow-up if outside `Files Touched`).
 5. **Run independent verification**:
    - Run the project's `<TEST_CMD>` (plus typecheck/lint if configured) yourself.
    - **UI/E2E Cost Rule**: run deterministic CLI tests (`npx e2e run --strict-cache` / Playwright / `<TEST_CMD>`) first (`0` MCP LLM turns). `e2e mcp` itself calls zero models, **but** every MCP `observe`/`tap`/`screenshot` round inside a high-tier review session re-bills the full review context at Neon `$3/$15` rates with high thinking tokens; run live browser/device checks only when requested by the user or explicitly approved in `SPEC.md`, and when interactive `e2e mcp` / browser verification is required during review, delegate click-through + `test_lines`/screenshot collection to a cheap subagent/worker (`Helium · LOW` (Tier 1)) so it returns only the compact **`UI / E2E Trace`** + screenshot paths, keeping high-tier review focused on auditing diffs, test files, logic/security, and reviewing those returned artifacts (only drive `e2e mcp` directly if no cheaper subagent tier is available).

@@ -17,6 +17,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Ge
      2. Implement the minimal, complete fix (no `TODO`s, no stubs).
      3. **Never loosen, skip, or delete an existing valid test** to make `<TEST_CMD>` pass.
      4. Re-run `<TEST_CMD>` in the worktree and verify all tests pass.
+   - **Sibling-bug sweep**: after fixing a Severity 1–2 root cause, run a targeted `rg`/`grep` across sibling modules for the same defect pattern. Fix matches inside `Files Touched` / owned paths (test-first) in the same round; for matches **outside** `Files Touched` (or touching Never-Touch / Autonomy Gates), never edit silently — either report their exact `file:line` as follow-up findings in Return, or sync `Files Touched` + `DECISIONS.md` (Step 4) only when required to prevent regression of this feature.
 3. **Brief Rewrite, Plan-Check, `/boost` Escalation & Hard Cap**:
    - **Brief Rewrite ("Prompt Enhancer" before Round 2 or Round 3)**: *"Rewrite the brief between rounds — rerunning the same prompt pays twice for the same mistake."* Before starting Round 2 or Round 3 (after a failed test or remaining Severity 1–2 findings in `REVIEW.md`), synthesize a tighter, narrower fix brief around this crisp 5-line feedback block:
      - `FAILED`: failing test / `REVIEW.md` finding # + exact `file:line`

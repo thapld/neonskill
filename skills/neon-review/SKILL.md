@@ -22,6 +22,7 @@ Audit the real diff following `AGENTS.md` (or `NEON.md`) rules in a fresh thread
    - Audit test quality for **false confidence** (Severity 1–2): **tautological assertions** (expected values recomputed by implementation logic rather than independent spec/example values), **mocked internal collaborators or private state** hiding real bugs, and **brittle DOM-shape UI tests** instead of user-visible behavior.
    - Open every cited `file:line`; reject any claim, number, or "passed" statement without an executed command behind it (*no path, no claim*).
    - Audit for `TODO`s, placeholder stubs, violations of `What We Will NOT Do` or `DECISIONS.md`, logic bugs, edge cases, race conditions, security/secret leaks, and DB/transaction issues.
+   - **Sibling-bug sweep**: when reviewing a bugfix or recurring defect class, spot-check sibling modules (`rg`/`grep`) for the same bug pattern and report unfixed occurrences with `file:line` (Severity 2 if breaking the scoped feature/contract, Severity 3 follow-up if outside `Files Touched`).
 3. **Run independent verification**:
    - Run `<TEST_CMD>` (plus typecheck/lint if configured) in the current worktree and capture actual output (at least the **last 20 lines**; note explicitly if truncated).
    - When dependency manifests or lockfiles changed, run `osv-scanner scan source -r .` if `osv-scanner` is installed (report as **Untested / Blocked** / not installed if unavailable — never fail solely because the binary is missing unless required by `AGENTS.md`).

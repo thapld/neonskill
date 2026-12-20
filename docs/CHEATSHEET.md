@@ -75,11 +75,11 @@ Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from t
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```
-*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến.)*
+*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến. v2.16.1: **Sibling-Bug Sweep** — spot-check `rg`/`grep` module anh em tìm cùng defect pattern, báo `file:line`.)*
 
 ### 8) Sửa lỗi, Brief Rewrite & `/boost` (`neon-fix`)
 ```text
-Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, never loosen tests, sync Files Touched with Create|Modify|Delete tags, verify with <TEST_CMD>).
+Use neon-fix to resolve the Severity 1-2 findings in REVIEW.md against <SPEC_PATH> (test-first, never loosen tests, sibling-bug sweep via rg/grep, sync Files Touched with Create|Modify|Delete tags, verify with <TEST_CMD>).
 ```
 **Mẫu Brief Rewrite 5 dòng (trước Round 2 hoặc Round 3):**
 ```text
