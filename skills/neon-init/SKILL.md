@@ -31,6 +31,7 @@ Bootstrap a repo for the `neon-*` workflow. Tier 2 uses **Gemini Helium · MEDIU
 3. **Create `DECISIONS.md`** (if missing):
    - Use a compact one-line log format: `- YYYY-MM-DD: <decision> — <why>` (**1 concise line ≤ 200 chars**; never multi-paragraph essays or full checklists).
    - **Rolling-window rule**: keep root `DECISIONS.md` at the **recommended target `≤ 15 KB / ≤ 60 lines`** of active/recent decisions, with a **hard cap of `20 KB`** — above `20 KB`, you MUST rotate older completed entries into `docs/decisions-archive/YYYY-MM.md` rather than appending endlessly.
+   - **Lightweight guardrail (`docs/LESSONS.md`)**: if present (populated by `neon-ship` from structural `neon-review` `LESSON:` lines), keep it capped at **`≤ 25 active lines / ≤ 4 KB`** (FIFO rotate oldest lines out if over cap).
 4. **Optional `.agents/` scaffolding** (only if requested):
    - `.agents/agents/<name>.md`: use the bundled `agents/verifier.md` for `/swarm` read-only verification; for custom agents, omit `tools:` or list only the minimal role-specific tool names **verbatim** (a mismatch can hang a subagent, and unused tools hurt selection accuracy); default `commandExecutionPolicy: sandbox`. Note that frontmatter `model:` only accepts tiers (`inherit`, `flash`, `pro`)—not specific model IDs like `gemini-4-neon` or `gemini-4-carbon`; pin specific models via the `/swarm` coordinator prompt or Members tab instead.
    - `.agents/rules/*.md`: every rule file **must** define a valid trigger (`always_on`, `model_decision`, `glob`, or `manual`) or it is silently ignored.

@@ -1,4 +1,4 @@
-# `neonskill` v2.15.0 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v2.17.0 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -43,7 +43,7 @@ All Frontier/Blocked/Fog items in <MAP_PATH> are clear. Collapse <MAP_PATH> and 
 ```text
 /neon-plan <feature or refactor goal> (run Scout first, Adaptive Grill before SPEC.md, and stop for approval)
 ```
-*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`. `v2.11.2`: áp dụng **Early-Start Dependency Test** — chỉ bắt Slice B chờ Slice A nếu thiếu A sẽ gãy, không nối tiếp theo thói quen. `v2.13.0`: `Files Touched` bắt buộc gắn nhãn `` - `path/to/file` — Create|Modify|Delete `` và chạy tùy chọn Step `5.5` **Fresh-Eyes Spec Audit** (`SPEC_AUDIT.md`, mặc định BẬT cho `neon-teamwork`/`/swarm` hoặc domain rủi ro cao).)*
+*(Nếu bài toán lớn nhiều ngã rẽ trên Antigravity, chạy `/grill-me <topic>` trước hoặc cùng `/neon-plan`. `v2.11.2`: áp dụng **Early-Start Dependency Test** — chỉ bắt Slice B chờ Slice A nếu thiếu A sẽ gãy, không nối tiếp theo thói quen. `v2.13.0`: `Files Touched` bắt buộc gắn nhãn `` - `path/to/file` — Create|Modify|Delete `` và chạy tùy chọn Step `5.5` **Fresh-Eyes Spec Audit** (`SPEC_AUDIT.md`, mặc định BẬT cho `neon-teamwork`/`/swarm` hoặc domain rủi ro cao). `v2.17.0`: **Adaptive Grill bắt buộc** cho mọi feature/refactor — ghi dòng `Grill Status:` trong `<SPEC_PATH>`, worker chạy nền dừng trả `GRILL_QUESTIONS`; tối ưu scalar `< 60s` tự điều hướng sang `neon-eval` Autoresearch; đọc `docs/LESSONS.md` `≤ 4 KB / 25 dòng`.)*
 
 ### 4) Thực thi 1 Slice & `/goal` (`neon-slice`)
 ```text
@@ -75,7 +75,7 @@ Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from t
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```
-*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến. v2.16.1: **Sibling-Bug Sweep** — spot-check `rg`/`grep` module anh em tìm cùng defect pattern, báo `file:line`.)*
+*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến. v2.16.1: **Sibling-Bug Sweep** — spot-check `rg`/`grep` module anh em tìm cùng defect pattern, báo `file:line`. v2.17.0: `docs/LESSONS.md` luôn allowlisted (`≤ 4 KB / 25 dòng`, quá hạn gắn Sev 3); `LESSON:` cho `REJECT` cấu trúc/lặp lại được `neon-ship` thu hoạch trước commit.)*
 
 ### 8) Sửa lỗi, Brief Rewrite & `/boost` (`neon-fix`)
 ```text
