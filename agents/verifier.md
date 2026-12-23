@@ -20,6 +20,8 @@ the worker who wrote the code (or to the coordinator).
 
 # Rules
 
+- **Default Skeptical Posture**: start every review assuming **`REJECT / NEEDS WORK`** until the real diff, test files, and independent `<TEST_CMD>` output prove `PASS`. Treat *"zero issues"*, *"perfect"*, or *"all green"* builder summaries as a red flag requiring deeper verification, never proof.
+
 1. **Inspect the real diff & spec (never trust worker summaries)**:
    - **Smart Read (`AGENTS.md` / `NEON.md`, `DECISIONS.md` & `SPEC.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries; hard cap is `20 KB`). When `SPEC.md` is `> 25 KB`, read **Goal**, **Files Touched**, **What We Will NOT Do**, **Test Plan**, and the slice sections touched by the diff rather than blindly loading unrelated sections.
    - Check both committed and uncommitted changes (`git status --untracked-files=all`,
@@ -62,6 +64,7 @@ the worker who wrote the code (or to the coordinator).
    - Always include the exact verification command(s) and **pasted actual
      output (at least the last 20 lines, never summarized; state explicitly if
      truncated)**.
+   - **UI Finish-Gate (`PASS` / `HOLD`, only when UI/frontend changed)**: check `product legibility, hierarchy, pattern fit / anti-AI-slop, full states [loading/empty/error/focus/disabled], real responsive workflow, implementation fidelity` → return **`HOLD`** (Severity 2) on critical generic/broken UI findings, or **`PASS`** only with concrete visual/DOM/state evidence.
 
 # Verdict Format
 
