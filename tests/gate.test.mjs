@@ -9,6 +9,7 @@ import { loadGateConfig, resolveActiveSpecPath } from "../lib/config.mjs";
 import { validateSpec } from "../lib/spec-parser.mjs";
 import { parseReviewFile } from "../lib/review-parser.mjs";
 import {
+  commitVerifiedChanges,
   installGitHooks,
   runGateDiff,
   runGateShip,
@@ -998,5 +999,317 @@ test("F28: gate ship checks Reviewed-HEAD against current HEAD", () => {
     });
     assert.equal(badExpected.ok, false);
     assert.match(badExpected.errors.join("\n"), /expectedReviewedHead|re-run review/i);
+  });
+});
+
+test("F3 (Round 3): bold/italic verdicts, REJECT with trailing text/slashes, mixed REJECT+PASS, templates, and fail-closed unrecognized verdicts", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-f3-r3-"));
+  try {
+    const parse = (name, content) => {
+      const p = path.join(tmpDir, name);
+      fs.writeFileSync(p, content, "utf8");
+      return parseReviewFile(p);
+    };
+
+    // REJECT / NEEDS WORK and REJECT with trailing rationale
+    const rNeedsWork = parse("R_NEEDS.md", "VERDICT: REJECT / NEEDS WORK\n");
+    assert.equal(rNeedsWork.verdict, "REJECT");
+    assert.equal(rNeedsWork.ok, false);
+
+    const rBecause = parse(
+      "R_BECAUSE.md",
+      "VERDICT: REJECT because auth is bypassed\n\n### F1 — Style nit [Follow-up]\n- severity: 3\n"
+    );
+    assert.equal(rBecause.verdict, "REJECT");
+    assert.equal(rBecause.ok, false);
+
+    const rDash = parse("R_DASH.md", "VERDICT: REJECT - 3 issues\n");
+    assert.equal(rDash.verdict, "REJECT");
+    assert.equal(rDash.ok, false);
+
+    const rNwOnly = parse("R_NW.md", "VERDICT: NEEDS WORK — missing tests\n");
+    assert.equal(rNwOnly.verdict, "REJECT");
+    assert.equal(rNwOnly.ok, false);
+
+    // Inline Markdown formatting: **REJECT**, **PASS**, _HOLD_
+    const boldReject = parse("BOLD_REJ.md", "VERDICT: **REJECT**\n");
+    assert.equal(boldReject.verdict, "REJECT");
+    assert.equal(boldReject.ok, false);
+
+    const boldPass = parse("BOLD_PASS.md", "VERDICT: **PASS**\nNo issues.\n");
+    assert.equal(boldPass.verdict, "PASS");
+    assert.equal(boldPass.hasPassVerdict, true);
+    assert.equal(boldPass.ok, true);
+
+    const italicHold = parse("ITALIC_HOLD.md", "VERDICT: _HOLD_\n");
+    assert.equal(italicHold.verdict, "REJECT");
+    assert.equal(italicHold.ok, false);
+
+    // REJECT / NEEDS WORK followed by VERDICT: PASS -> REJECT wins
+    const mixed = parse(
+      "MIXED_R3.md",
+      "VERDICT: REJECT / NEEDS WORK\n\n### F1 — Blocker [Fix now]\n- severity: 1\n\nVERDICT: PASS\n"
+    );
+    assert.equal(mixed.verdict, "REJECT");
+    assert.equal(mixed.ok, false);
+
+    // Explicit choice/template placeholders ignored (PASS|REJECT, PASS / REJECT, PASS/HOLD)
+    for (const [idx, tpl] of [
+      "VERDICT: PASS|REJECT\n",
+      "VERDICT: PASS / REJECT\n",
+      "VERDICT: PASS/HOLD\n",
+    ].entries()) {
+      const res = parse(`TPL_${idx}.md`, tpl);
+      assert.equal(res.verdict, null, `template ${tpl.trim()} must be ignored`);
+      assert.equal(res.hasPassVerdict, false);
+      assert.equal(res.ok, false);
+    }
+
+    // Unrecognized VERDICT line fails closed even if all findings are [Fixed] — and gate ship blocks it
+    const unknown = parse(
+      "UNKNOWN.md",
+      "VERDICT: MAYBE\n\n### F1 — Resolved [Fixed]\n- severity: 2\n"
+    );
+    assert.equal(unknown.ok, false);
+    assert.ok(unknown.parseError || unknown.unrecognizedVerdict);
+
+    makeTempRepo((repo) => {
+      const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+      fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const x = 1;\n", "utf8");
+      git(repo, ["add", specRel, "src/demo.mjs"]);
+      git(repo, ["commit", "-m", "feat: demo"]);
+
+      fs.writeFileSync(
+        path.join(repo, "REVIEW.md"),
+        "VERDICT: REJECT because auth is bypassed\n\n### F1 — Nit [Follow-up]\n- severity: 3\n",
+        "utf8"
+      );
+      const blockedReject = runGateShip(repo, specRel, {
+        cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+      });
+      assert.equal(blockedReject.ok, false);
+
+      fs.writeFileSync(
+        path.join(repo, "REVIEW.md"),
+        "VERDICT: MAYBE\n\n### F1 — Resolved [Fixed]\n- severity: 2\n",
+        "utf8"
+      );
+      const blockedUnknown = runGateShip(repo, specRel, {
+        cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+      });
+      assert.equal(blockedUnknown.ok, false);
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("F29 (Round 3): directives only match at line/bullet start (never mid-prose) and triage: beats status: beats bracket", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-f29-"));
+  try {
+    const parse = (name, content) => {
+      const p = path.join(tmpDir, name);
+      fs.writeFileSync(p, content, "utf8");
+      return parseReviewFile(p);
+    };
+
+    // Mid-sentence 'status: closed' in repro prose MUST NOT close F1 (both without and with VERDICT)
+    const body =
+      "### F1 - Refund issued twice [Fix now]\n- file:line: src/refund.mjs:18\n- repro: POST refund with order status: closed\n- note: customer asked about triage: fixed behavior\n";
+
+    const noVerdict = parse("NO_VERDICT.md", body);
+    assert.deepEqual(noVerdict.openFixNow.map((f) => f.id), ["F1"]);
+    assert.deepEqual(noVerdict.fixed, []);
+    assert.equal(noVerdict.ok, false);
+
+    const withPassVerdict = parse("WITH_PASS.md", `VERDICT: PASS\n\n${body}`);
+    assert.deepEqual(withPassVerdict.openFixNow.map((f) => f.id), ["F1"]);
+    assert.deepEqual(withPassVerdict.fixed, []);
+    assert.equal(withPassVerdict.ok, false);
+
+    const withRejectVerdict = parse("WITH_REJECT.md", `VERDICT: REJECT\n\n${body}`);
+    assert.deepEqual(withRejectVerdict.openFixNow.map((f) => f.id), ["F1"]);
+    assert.equal(withRejectVerdict.verdict, "REJECT");
+    assert.equal(withRejectVerdict.ok, false);
+
+    // Precedence: line-start triage: > line-start status: > heading bracket
+    const prec1 = parse(
+      "PREC1.md",
+      "### F1 - Refund bug [Fix now]\n- status: closed\n- triage: Fix now\n\n### F2 - Retry bug [Follow-up]\n- triage: Fix now\n- status: closed\n\n### F3 - Fixed bug [Fix now]\n- status: fixed\n"
+    );
+    assert.deepEqual(prec1.openFixNow.map((f) => f.id), ["F1", "F2"]);
+    assert.deepEqual(prec1.fixed.map((f) => f.id), ["F3"]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("F10 (Round 3): full output is redacted BEFORE cutting 40-line tail (50-line key, truncated 50-line key, 26-line key + 20 log lines, lint & format)", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const pemBegin = "-----" + "BEGIN ";
+    const pemEnd = "-----" + "END ";
+    const makeKeyLines = (count, prefix) =>
+      Array.from({ length: count }, (_, i) => `${prefix}KEYBODYLINE${String(i + 1).padStart(2, "0")}abcdef0123456789`);
+
+    const lines50 = makeKeyLines(50, "FULL50");
+    const full50Pem = `${pemBegin}RSA PRIVATE KEY-----\n${lines50.join("\n")}\n${pemEnd}RSA PRIVATE KEY-----`;
+
+    const trunc50 = makeKeyLines(50, "TRUNC50");
+    const trunc50Pem = `${pemBegin}EC PRIVATE KEY-----\n${trunc50.join("\n")}`;
+
+    const lines26 = makeKeyLines(26, "MIX26");
+    const trailing20 = Array.from({ length: 20 }, (_, i) => `normal log line ${i + 1}`);
+    const mix26Plus20 = `${pemBegin}RSA PRIVATE KEY-----\n${lines26.join("\n")}\n${pemEnd}RSA PRIVATE KEY-----\n${trailing20.join("\n")}`;
+
+    for (const [label, payload, needles] of [
+      ["full50", full50Pem, lines50],
+      ["trunc50", trunc50Pem, trunc50],
+      ["mix26+20", mix26Plus20, lines26],
+    ]) {
+      const testCmd = `node -e ${JSON.stringify(`console.log(${JSON.stringify(payload)})`)}`;
+      const res = runGateDiff(repo, specRel, {
+        test: true,
+        cliOverrides: { testCmd },
+      });
+      assert.equal(res.ok, false, `${label}: gate diff must fail on leaked key`);
+      const receiptRaw = fs.readFileSync(
+        path.join(repo, ".neonskill", "last-gate-diff.json"),
+        "utf8"
+      );
+      for (const needle of needles) {
+        assert.equal(receiptRaw.includes(needle), false, `${label}: key line leaked into receipt (${needle})`);
+        assert.equal(res.testResult.output.includes(needle), false, `${label}: key line leaked into output`);
+        assert.equal(res.testResult.tail.includes(needle), false, `${label}: key line leaked into tail`);
+      }
+
+      // Also verify CLI --json stdout leaks ZERO key body lines
+      const cliRes = spawnSync(
+        process.execPath,
+        [CLI_PATH, "gate", "diff", "--repo", repo, "--spec", specRel, "--test-cmd", testCmd, "--json"],
+        { encoding: "utf8" }
+      );
+      assert.notEqual(cliRes.status, 0);
+      for (const needle of needles) {
+        assert.equal(cliRes.stdout.includes(needle), false, `${label}: key line leaked into CLI --json stdout`);
+        assert.equal(cliRes.stderr.includes(needle), false, `${label}: key line leaked into CLI stderr`);
+      }
+    }
+
+    // Also verify lintCmd & formatCmd redact full output before tailing and fail gate diff
+    const lintLines = makeKeyLines(26, "LINT26");
+    const lintPayload = `${pemBegin}PRIVATE KEY-----\n${lintLines.join("\n")}\n${pemEnd}PRIVATE KEY-----\n${trailing20.join("\n")}`;
+    const lintRes = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: {
+        lintCmd: `node -e ${JSON.stringify(`console.log(${JSON.stringify(lintPayload)})`)}`,
+        testCmd: 'node -e "console.log(\'OK\')"',
+      },
+    });
+    assert.equal(lintRes.ok, false);
+    assert.match(lintRes.errors.join("\n"), /lint output leaked secret/i);
+    for (const needle of lintLines) {
+      assert.equal(lintRes.lintResult.output.includes(needle), false, "lint output leaked key line");
+      assert.equal(lintRes.lintResult.tail.includes(needle), false, "lint tail leaked key line");
+    }
+
+    const fmtRes = runGateDiff(repo, specRel, {
+      format: true,
+      noTest: true,
+      cliOverrides: {
+        formatCmd: `node -e ${JSON.stringify(`console.log(${JSON.stringify(lintPayload)})`)}`,
+      },
+    });
+    assert.equal(fmtRes.ok, false);
+    assert.match(fmtRes.errors.join("\n"), /format output leaked secret/i);
+  });
+});
+
+test("F25 & F31 (Round 3): commitVerifiedChanges handles git rm / git mv / plain rm and refuses main, master, baseBranch, and detached HEAD", () => {
+  makeTempRepo((repo) => {
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "rm-me.mjs"), "export const a = 1;\n", "utf8");
+    fs.writeFileSync(path.join(repo, "src", "mv-old.mjs"), "export const b = 2;\n", "utf8");
+    fs.writeFileSync(path.join(repo, "src", "plain-del.mjs"), "export const c = 3;\n", "utf8");
+    git(repo, ["add", "src"]);
+    git(repo, ["commit", "-m", "seed files"]);
+
+    // 1. F25: git rm + git mv + plain rm all commit cleanly on feature branch
+    git(repo, ["rm", "src/rm-me.mjs"]);
+    git(repo, ["mv", "src/mv-old.mjs", "src/mv-new.mjs"]);
+    fs.rmSync(path.join(repo, "src", "plain-del.mjs"));
+
+    const commitRes = commitVerifiedChanges(
+      repo,
+      ["src/rm-me.mjs", "src/mv-old.mjs", "src/mv-new.mjs", "src/plain-del.mjs"],
+      "test: handle git rm, git mv, plain rm"
+    );
+    assert.equal(commitRes.ok, true, commitRes.error);
+    assert.equal(commitRes.committed, true);
+    assert.equal(git(repo, ["status", "--porcelain"]), "");
+    assert.equal(fs.existsSync(path.join(repo, "src", "rm-me.mjs")), false);
+    assert.equal(fs.existsSync(path.join(repo, "src", "mv-old.mjs")), false);
+    assert.equal(fs.existsSync(path.join(repo, "src", "mv-new.mjs")), true);
+    assert.equal(fs.existsSync(path.join(repo, "src", "plain-del.mjs")), false);
+
+    // 2. F31: refuse commitVerifiedChanges on main
+    git(repo, ["checkout", "main"]);
+    const mainHeadBefore = git(repo, ["rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# dirty on main\n", "utf8");
+    const onMain = commitVerifiedChanges(repo, ["README.md"], "should fail on main");
+    assert.equal(onMain.ok, false);
+    assert.equal(onMain.committed, false);
+    assert.match(onMain.error, /main|protected|feature branch/i);
+    assert.equal(git(repo, ["rev-parse", "HEAD"]), mainHeadBefore);
+    git(repo, ["checkout", "--", "README.md"]);
+
+    // 3. F31: refuse commitVerifiedChanges on detached HEAD
+    git(repo, ["checkout", "--detach", "HEAD"]);
+    const detachedHeadBefore = git(repo, ["rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# dirty on detached\n", "utf8");
+    const onDetached = commitVerifiedChanges(repo, ["README.md"], "should fail detached");
+    assert.equal(onDetached.ok, false);
+    assert.equal(onDetached.committed, false);
+    assert.match(onDetached.error, /detached|HEAD|feature branch/i);
+    assert.equal(git(repo, ["rev-parse", "HEAD"]), detachedHeadBefore);
+    git(repo, ["checkout", "--", "README.md"]);
+
+    // 4. F31: refuse commitVerifiedChanges on configured baseBranch (develop)
+    git(repo, ["checkout", "-b", "develop"]);
+    const devHeadBefore = git(repo, ["rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# dirty on develop\n", "utf8");
+    const onDev = commitVerifiedChanges(repo, ["README.md"], "should fail on develop", {
+      cliOverrides: { baseBranch: "develop" },
+    });
+    assert.equal(onDev.ok, false);
+    assert.equal(onDev.committed, false);
+    assert.match(onDev.error, /develop|protected|feature branch/i);
+    assert.equal(git(repo, ["rev-parse", "HEAD"]), devHeadBefore);
+  });
+});
+
+test("F32 (Round 3): on POSIX, literal backslash filename 'src\\demo.mjs' is NOT rewritten to 'src/demo.mjs', fails allowlist, and is scanned for secrets", (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX literal backslash filename test");
+    return;
+  }
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const fakeAws = "AKIA" + "IOSFODNN7EXAMPLE";
+    const literalName = "src\\demo.mjs";
+    fs.writeFileSync(path.join(repo, literalName), `export const key = "${fakeAws}";\n`, "utf8");
+
+    const res = runGateDiff(repo, specRel, { noTest: true });
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.unlistedPaths.includes(literalName),
+      `expected "${literalName}" in unlistedPaths, got ${JSON.stringify(res.unlistedPaths)}`
+    );
+    assert.ok(
+      res.secretFindings.some((f) => f.type === "AWS Access Key" && f.file === literalName),
+      `expected AWS Access Key finding in "${literalName}", got ${JSON.stringify(res.secretFindings)}`
+    );
+    assert.equal(res.errors.join("\n").includes(fakeAws), false, "raw AWS key must never leak");
   });
 });

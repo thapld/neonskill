@@ -1096,3 +1096,220 @@ test("F23: runner leaves baseBranch null when --base omitted so .neonskill/gates
     assert.equal(receipt.baseRef, "develop");
   });
 });
+
+test("F30 (Round 3): reworded [Fixed] and '- triage: Fixed' under VERDICT: PASS resolve existing F1 without creating bogus F2", async () => {
+  const { execFileSync } = await import("node:child_process");
+  for (const [label, round2Review] of [
+    [
+      "bracket-fixed",
+      "VERDICT: PASS\n\n### F1 - Clamp now applied, confirmed by regression test [Fixed]\n",
+    ],
+    [
+      "triage-fixed",
+      "VERDICT: PASS\n\n### F1 - Clamp now applied, confirmed by regression test\n- triage: Fixed\n",
+    ],
+  ]) {
+    withTempDir((repo) => {
+      const git = (args) =>
+        execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      git(["init", "-b", "main"]);
+      git(["config", "user.email", "test@example.com"]);
+      git(["config", "user.name", "Test User"]);
+      fs.writeFileSync(path.join(repo, "README.md"), "# F30\n", "utf8");
+      git(["add", "README.md"]);
+      git(["commit", "-m", "initial"]);
+      git(["checkout", "-b", "feat/f30"]);
+
+      let reviewRound = 0;
+      const drv = createDriver("direct", {
+        exec: (_cmd, args) => {
+          const prompt = args.join(" ");
+          if (/Write SPEC\.md/i.test(prompt)) {
+            const m = prompt.match(/exact path `([^`]+)`/);
+            const abs = path.join(repo, m[1]);
+            fs.mkdirSync(path.dirname(abs), { recursive: true });
+            fs.writeFileSync(
+              abs,
+              `# SPEC\n\n**Grill Status:** Completed (1 question)\n\n## Goal\nF30.\n\n## Files Touched\n- \`src/val.mjs\` — Create\n\n## Test Plan\nRun node.\n`,
+              "utf8"
+            );
+          } else if (/Execute slice/i.test(prompt)) {
+            fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+            fs.writeFileSync(path.join(repo, "src", "val.mjs"), "export const v = -5;\n", "utf8");
+          } else if (/Run neon-review/i.test(prompt)) {
+            reviewRound += 1;
+            if (reviewRound === 1) {
+              fs.writeFileSync(
+                path.join(repo, "REVIEW.md"),
+                "VERDICT: REJECT\n\n### F1 — Negative value bug [Fix now]\n- file:line: src/val.mjs:1\n- severity: 1\n",
+                "utf8"
+              );
+            } else {
+              fs.writeFileSync(path.join(repo, "REVIEW.md"), round2Review, "utf8");
+            }
+          } else if (/Run neon-fix/i.test(prompt)) {
+            fs.writeFileSync(path.join(repo, "src", "val.mjs"), "export const v = 0;\n", "utf8");
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+        },
+      });
+
+      const run = startRun(repo, {
+        runId: `f30-${label}`,
+        goal: "Reworded Fixed resolution",
+        skipGrill: true,
+        driver: "direct",
+        driverInstance: drv,
+        cliOverrides: {
+          baseBranch: "main",
+          testCmd: 'node -e "console.log(\'F30_OK\')"',
+        },
+      });
+      assert.equal(run.stage, "waiting_gate2", `${label}: haltReason=${run.haltReason}`);
+      assert.equal(run.findings.length, 1, `${label}: must NOT create bogus F2, got ${JSON.stringify(run.findings)}`);
+      assert.equal(run.findings[0].id, "F1");
+      assert.equal(run.findings[0].triage, "fixed");
+    });
+  }
+});
+
+test("F31 (Round 3): neonskill run start fails closed on main, master, configured baseBranch, and detached HEAD without committing", async () => {
+  const { execFileSync } = await import("node:child_process");
+  withTempDir((repo) => {
+    const git = (args) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test User"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# F31\n", "utf8");
+    git(["add", "README.md"]);
+    git(["commit", "-m", "initial"]);
+
+    const initialSha = git(["rev-parse", "HEAD"]).trim();
+    const neverCalledDriver = createDriver("direct", {
+      exec: () => {
+        throw new Error("Driver must never be invoked on a protected/detached branch");
+      },
+    });
+
+    // 1. Direct startRun on main throws and does not create run state or commit
+    assert.throws(
+      () =>
+        startRun(repo, {
+          runId: "f31-main",
+          goal: "Should refuse main",
+          skipGrill: true,
+          driverInstance: neverCalledDriver,
+        }),
+      /main|protected|feature branch/i
+    );
+    assert.equal(fs.existsSync(getRunStatePath(repo, "f31-main")), false);
+    assert.equal(git(["rev-parse", "HEAD"]).trim(), initialSha);
+
+    // 2. CLI neonskill run start on main exits non-zero immediately
+    const cliMain = spawnSync(
+      process.execPath,
+      [CLI_PATH, "run", "start", "--repo", repo, "--run-id", "f31-cli-main", "--goal", "Refuse main"],
+      { encoding: "utf8", env: { ...process.env, PATH: "/usr/bin:/bin" }, timeout: 5000 }
+    );
+    assert.notEqual(cliMain.status, 0);
+    assert.match(cliMain.stderr, /main|protected|feature branch/i);
+
+    // 3. --dry-run on main is still permitted (read-only)
+    const dryOnMain = startRun(repo, {
+      runId: "f31-dry-main",
+      goal: "Dry run on main",
+      dryRun: true,
+    });
+    assert.equal(dryOnMain.stage, "waiting_gate1");
+
+    // 4. Detached HEAD throws
+    git(["checkout", "--detach", "HEAD"]);
+    assert.throws(
+      () =>
+        startRun(repo, {
+          runId: "f31-detached",
+          goal: "Should refuse detached",
+          skipGrill: true,
+          driverInstance: neverCalledDriver,
+        }),
+      /detached|HEAD|feature branch/i
+    );
+
+    // 5. Configured baseBranch (develop) throws
+    git(["checkout", "-b", "develop"]);
+    assert.throws(
+      () =>
+        startRun(repo, {
+          runId: "f31-develop",
+          goal: "Should refuse develop",
+          skipGrill: true,
+          baseBranch: "develop",
+          driverInstance: neverCalledDriver,
+        }),
+      /develop|protected|feature branch/i
+    );
+  });
+});
+
+test("F25 (Round 3): full neonskill run commits slice with git rm and git mv cleanly and reaches waiting_gate2", async () => {
+  const { execFileSync } = await import("node:child_process");
+  withTempDir((repo) => {
+    const git = (args) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test User"]);
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "old.mjs"), "export const old = 1;\n", "utf8");
+    fs.writeFileSync(path.join(repo, "src", "move-old.mjs"), "export const moved = 2;\n", "utf8");
+    git(["add", "src"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "feat/f25-rm-mv"]);
+
+    const drv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const prompt = args.join(" ");
+        if (/Write SPEC\.md/i.test(prompt)) {
+          const m = prompt.match(/exact path `([^`]+)`/);
+          const abs = path.join(repo, m[1]);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(
+            abs,
+            `# SPEC\n\n**Grill Status:** Completed (1 question)\n\n## Goal\nF25 rm and mv.\n\n## Files Touched\n- \`src/old.mjs\` — Delete\n- \`src/move-old.mjs\` — Delete\n- \`src/move-new.mjs\` — Create\n\n## Test Plan\nRun node.\n`,
+            "utf8"
+          );
+        } else if (/Execute slice/i.test(prompt)) {
+          // Slice runs git rm and git mv WITHOUT committing
+          git(["rm", "src/old.mjs"]);
+          git(["mv", "src/move-old.mjs", "src/move-new.mjs"]);
+        } else if (/Run neon-review/i.test(prompt)) {
+          fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    const run = startRun(repo, {
+      runId: "f25-rm-mv-e2e",
+      goal: "Handle git rm and git mv in slice",
+      skipGrill: true,
+      driver: "direct",
+      driverInstance: drv,
+      cliOverrides: {
+        baseBranch: "main",
+        testCmd: 'node -e "console.log(\'F25_RM_MV_OK\')"',
+      },
+    });
+    assert.equal(run.stage, "waiting_gate2", `haltReason=${run.haltReason}`);
+    assert.equal(run.status, "waiting");
+    const dirty = git(["status", "--porcelain"])
+      .trim()
+      .split("\n")
+      .filter((l) => l && !l.includes("REVIEW.md") && !l.includes(".neonskill/"));
+    assert.deepEqual(dirty, []);
+    assert.equal(fs.existsSync(path.join(repo, "src", "old.mjs")), false);
+    assert.equal(fs.existsSync(path.join(repo, "src", "move-old.mjs")), false);
+    assert.equal(fs.existsSync(path.join(repo, "src", "move-new.mjs")), true);
+  });
+});
