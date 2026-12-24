@@ -19,7 +19,7 @@ Choose the tier by task, then intersect live capabilities with the repository's 
 - **Tier 4:** Antigravity Neon → standalone Claude `opus` → Codex `gpt-6.2-sol` or `gpt-6.2-astra` → Antigravity Carbon, all at `high`.
 - Skip entries whose provider quota is exhausted, including Carbon when Antigravity has no quota left. Never use `flash_lite` for execution, tests, or review.
 
-**Cross-model review is mandatory.** The reviewer or `@verifier` must use a different provider or model than the builder. A Helium builder can be reviewed by Neon, Claude Opus, or Codex. A Codex builder can be reviewed by Neon or Claude Opus. A Claude builder can be reviewed by Neon or Codex. Apply this filter before selecting an eligible Tier 4 or Tier 5 reviewer.
+**Soft Cross-Model Review (v3.0.0).** Prefer a different provider or model than the builder for `neon-review` / `@verifier` (e.g., Helium builder reviewed by Neon, Claude Opus, or Codex; Codex builder reviewed by Neon or Claude Opus; Claude builder reviewed by Neon or Codex). If no alternate provider is available or allowed, fall back cleanly to the current provider in a fresh context (preferring a different model/tier when available, else same model in a fresh context) — **never hard-block** solely because a second provider is unavailable.
 
 ## Orca dispatch
 

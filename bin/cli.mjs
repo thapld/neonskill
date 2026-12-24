@@ -4,6 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  installGitHooks,
+  runGateDiff,
+  runGateShip,
+  runGateSpec,
+} from "../lib/gate.mjs";
+import { getRunStatus, resumeRun, startRun } from "../lib/runner.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +31,8 @@ const SUBCOMMANDS = new Set([
   "guide",
   "cheatsheet",
   "trust-harness",
+  "gate",
+  "run",
 ]);
 
 process.stdout.on("error", (err) => {
@@ -71,8 +80,21 @@ Usage:
   npx github:thapld/neonskill --version             Show bundled neonskill version
   npx github:thapld/neonskill --help                Show this help
 
+Deterministic Gates (v3.0.0):
+  neonskill gate spec [--spec <p>] [--json]         Validate SPEC/DECISIONS/LESSONS budgets, Grill Status & Files Touched
+  neonskill gate diff [--spec <p>] [--format] [--no-test] [--json]
+                                                    Check allowlist, deletions, secret scan & run lint/test in foreground
+  neonskill gate ship [--spec <p>] [--execute] [--json]
+                                                    Verify receipt/REVIEW.md/temp files & generate Draft PR body (--execute pushes/creates PR)
+  neonskill gate install-hooks [--force] [--json]   Install managed .git/hooks/pre-push gate (backs up existing hook on --force)
+
+Orchestration Runner (v3.0.0):
+  neonskill run start --goal "<g>" [--driver direct|orca] [--spec <p>] [--dry-run] [--json]
+  neonskill run resume [<run-id>] [--answers "<a|json>" | --answers-file <p>] [--approve-pr] [--execute] [--json]
+  neonskill run status [<run-id>] [--json]
+
 Positional aliases:
-  install | update | check | uninstall | guide | cheatsheet | trust-harness
+  install | update | check | uninstall | guide | cheatsheet | trust-harness | gate | run
 `);
 }
 
@@ -588,8 +610,336 @@ async function runCheck(
   return hasOutdatedOrLegacy ? 1 : 0;
 }
 
+function readFlagValue(args, idx, name) {
+  const arg = args[idx];
+  const prefix = `${name}=`;
+  if (arg.startsWith(prefix)) {
+    return { value: arg.slice(prefix.length), nextIdx: idx };
+  }
+  const next = args[idx + 1];
+  if (next === undefined || next.startsWith("--")) {
+    throw new Error(`Option ${name} requires a value.`);
+  }
+  return { value: next, nextIdx: idx + 1 };
+}
+
+function handleGateCommand(args) {
+  const sub = args[1];
+  if (!sub || sub === "-h" || sub === "--help") {
+    console.log(
+      `Usage:
+  neonskill gate spec [--spec <path>] [--repo <dir>] [--json]
+  neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
+  neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
+  neonskill gate install-hooks [--repo <dir>] [--force] [--json]`
+    );
+    return;
+  }
+
+  let repoRoot = process.cwd();
+  let specPath = null;
+  let jsonOut = false;
+  let format = false;
+  let testFlag = undefined;
+  let noTest = false;
+  let execute = false;
+  let force = false;
+  let title = null;
+  const cliOverrides = {};
+
+  for (let i = 2; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--json") {
+      jsonOut = true;
+    } else if (arg === "--format") {
+      format = true;
+    } else if (arg === "--test") {
+      testFlag = true;
+    } else if (arg === "--no-test") {
+      noTest = true;
+      testFlag = false;
+    } else if (arg === "--execute") {
+      execute = true;
+    } else if (arg === "--force" || arg === "-f") {
+      force = true;
+    } else if (arg === "--spec" || arg.startsWith("--spec=")) {
+      const r = readFlagValue(args, i, "--spec");
+      specPath = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--repo" || arg.startsWith("--repo=")) {
+      const r = readFlagValue(args, i, "--repo");
+      repoRoot = path.resolve(r.value);
+      i = r.nextIdx;
+    } else if (arg === "--base" || arg.startsWith("--base=")) {
+      const r = readFlagValue(args, i, "--base");
+      cliOverrides.baseBranch = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--test-cmd" || arg.startsWith("--test-cmd=")) {
+      const r = readFlagValue(args, i, "--test-cmd");
+      cliOverrides.testCmd = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--format-cmd" || arg.startsWith("--format-cmd=")) {
+      const r = readFlagValue(args, i, "--format-cmd");
+      cliOverrides.formatCmd = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--lint-cmd" || arg.startsWith("--lint-cmd=")) {
+      const r = readFlagValue(args, i, "--lint-cmd");
+      cliOverrides.lintCmd = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--title" || arg.startsWith("--title=")) {
+      const r = readFlagValue(args, i, "--title");
+      title = r.value;
+      i = r.nextIdx;
+    } else {
+      throw new Error(`Unknown gate option: ${arg}`);
+    }
+  }
+
+  let result;
+  if (sub === "spec") {
+    result = runGateSpec(repoRoot, specPath);
+  } else if (sub === "diff") {
+    result = runGateDiff(repoRoot, specPath, {
+      format,
+      test: testFlag,
+      noTest,
+      cliOverrides,
+    });
+  } else if (sub === "ship") {
+    result = runGateShip(repoRoot, specPath, {
+      execute,
+      title,
+      cliOverrides,
+    });
+  } else if (sub === "install-hooks") {
+    result = installGitHooks(repoRoot, { force });
+  } else {
+    throw new Error(
+      `Unknown gate subcommand "${sub}". Use: spec | diff | ship | install-hooks.`
+    );
+  }
+
+  if (jsonOut) {
+    console.log(JSON.stringify(result, null, 2));
+  } else if (sub === "install-hooks") {
+    if (result.ok) {
+      console.log(`Installed managed pre-push hook: ${result.hookPath}`);
+      if (result.backupPath) console.log(`Backed up prior hook to: ${result.backupPath}`);
+      if (result.warning) console.warn(`  WARN: ${result.warning}`);
+    } else {
+      console.error(`Error: ${result.error}`);
+    }
+  } else {
+    if (result.ok) {
+      console.log(`PASS (${result.command}): ${result.specPath || repoRoot}`);
+    } else {
+      console.error(`FAIL (${result.command}): ${result.specPath || repoRoot}`);
+    }
+    for (const w of result.warnings || []) console.warn(`  WARN: ${w}`);
+    for (const e of result.errors || []) console.error(`  ERROR: ${e}`);
+    if (sub === "diff" && result.receiptPath) {
+      console.log(`  Receipt: ${result.receiptPath}`);
+    }
+    if (sub === "ship" && result.prBody) {
+      console.log("\n--- Draft PR Body ---\n" + result.prBody);
+      if (result.prUrl) console.log(`Draft PR created: ${result.prUrl}`);
+    }
+  }
+
+  if (!result.ok) {
+    process.exitCode = 1;
+  }
+}
+
+function handleRunCommand(args) {
+  const sub = args[1];
+  if (!sub || sub === "-h" || sub === "--help") {
+    console.log(
+      `Usage:
+  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--skip-grill] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--json]
+  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--approve-pr] [--execute] [--repo <dir>] [--dry-run] [--json]
+  neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`
+    );
+    return;
+  }
+
+  let repoRoot = process.cwd();
+  let runId = null;
+  let goal = "";
+  let specPath = null;
+  let driver = "direct";
+  let baseBranch = null;
+  let maxRounds = 3;
+  let skipGrill = false;
+  let dryRun = false;
+  let jsonOut = false;
+  let answers = null;
+  let answersFile = null;
+  let approvePr = false;
+  let executeShip = false;
+  let availableProviders = null;
+  let allowedModels = null;
+  const cliOverrides = {};
+
+  let i = 2;
+  if (
+    (sub === "resume" || sub === "status") &&
+    args[2] &&
+    !args[2].startsWith("-")
+  ) {
+    runId = args[2];
+    i = 3;
+  }
+
+  for (; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--json") {
+      jsonOut = true;
+    } else if (arg === "--dry-run") {
+      dryRun = true;
+    } else if (arg === "--skip-grill") {
+      skipGrill = true;
+    } else if (arg === "--approve-pr") {
+      approvePr = true;
+    } else if (arg === "--execute") {
+      executeShip = true;
+    } else if (arg === "--repo" || arg.startsWith("--repo=")) {
+      const r = readFlagValue(args, i, "--repo");
+      repoRoot = path.resolve(r.value);
+      i = r.nextIdx;
+    } else if (arg === "--run-id" || arg.startsWith("--run-id=")) {
+      const r = readFlagValue(args, i, "--run-id");
+      runId = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--goal" || arg.startsWith("--goal=")) {
+      const r = readFlagValue(args, i, "--goal");
+      goal = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--spec" || arg.startsWith("--spec=")) {
+      const r = readFlagValue(args, i, "--spec");
+      specPath = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--driver" || arg.startsWith("--driver=")) {
+      const r = readFlagValue(args, i, "--driver");
+      driver = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--base" || arg.startsWith("--base=")) {
+      const r = readFlagValue(args, i, "--base");
+      baseBranch = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--max-rounds" || arg.startsWith("--max-rounds=")) {
+      const r = readFlagValue(args, i, "--max-rounds");
+      maxRounds = Number.parseInt(r.value, 10);
+      i = r.nextIdx;
+    } else if (arg === "--answers" || arg.startsWith("--answers=")) {
+      const r = readFlagValue(args, i, "--answers");
+      try {
+        answers = JSON.parse(r.value);
+      } catch {
+        answers = r.value;
+      }
+      i = r.nextIdx;
+    } else if (arg === "--answers-file" || arg.startsWith("--answers-file=")) {
+      const r = readFlagValue(args, i, "--answers-file");
+      answersFile = r.value;
+      i = r.nextIdx;
+    } else if (
+      arg === "--available-providers" ||
+      arg.startsWith("--available-providers=")
+    ) {
+      const r = readFlagValue(args, i, "--available-providers");
+      availableProviders = r.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      i = r.nextIdx;
+    } else if (
+      arg === "--allowed-models" ||
+      arg.startsWith("--allowed-models=")
+    ) {
+      const r = readFlagValue(args, i, "--allowed-models");
+      allowedModels = r.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      i = r.nextIdx;
+    } else if (arg === "--test-cmd" || arg.startsWith("--test-cmd=")) {
+      const r = readFlagValue(args, i, "--test-cmd");
+      cliOverrides.testCmd = r.value;
+      i = r.nextIdx;
+    } else {
+      throw new Error(`Unknown run option: ${arg}`);
+    }
+  }
+
+  let result;
+  if (sub === "start") {
+    result = startRun(repoRoot, {
+      runId,
+      goal,
+      specPath,
+      driver,
+      baseBranch,
+      maxRounds,
+      skipGrill,
+      dryRun,
+      availableProviders,
+      allowedModels,
+      cliOverrides,
+    });
+  } else if (sub === "resume") {
+    if (!runId) {
+      throw new Error("neonskill run resume requires a <run-id>.");
+    }
+    result = resumeRun(repoRoot, runId, {
+      answers,
+      answersFile,
+      approvePr,
+      executeShip,
+      dryRun,
+      cliOverrides,
+    });
+  } else if (sub === "status") {
+    result = getRunStatus(repoRoot, runId);
+  } else {
+    throw new Error(
+      `Unknown run subcommand "${sub}". Use: start | resume | status.`
+    );
+  }
+
+  if (jsonOut) {
+    console.log(JSON.stringify(result, null, 2));
+  } else if (sub === "status" && !runId) {
+    if (result.runs.length === 0) {
+      console.log("No runs found.");
+    } else {
+      for (const r of result.runs) {
+        console.log(`${r.runId}  stage=${r.stage}  status=${r.status}  driver=${r.driver}`);
+      }
+    }
+  } else {
+    console.log(
+      `runId=${result.runId}  stage=${result.stage}  status=${result.status}  driver=${result.driver}`
+    );
+    if (result.haltReason) console.error(`  haltReason: ${result.haltReason}`);
+    if (result.escalationCommand) console.error(`  escalate: ${result.escalationCommand}`);
+  }
+
+  if (result.status === "failed" || result.status === "halted") {
+    process.exitCode = 1;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "gate") {
+    handleGateCommand(args);
+    return;
+  }
+  if (args[0] === "run") {
+    handleRunCommand(args);
+    return;
+  }
   let action = "install";
   let mode = "global";
   let target = "antigravity";

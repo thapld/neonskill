@@ -15,7 +15,7 @@ Coordinate parallel or large-scale `SPEC.md` execution. Tier 4 uses **Gemini 4 N
    - **Long multi-milestone project in Antigravity (hours–days)**: Do **not** force into manual `delegate_task` waves. Output a ready-to-paste `/teamwork` command so the user invokes Antigravity's sentinel + orchestrator + critic/challenger/auditor gates:
      `/teamwork <goal> — follow <SPEC_PATH> and AGENTS.md`
    - **Wide parallel work via Antigravity native `swarm`**: Only when the user asks for `/swarm` or swarm mode (or when running natively in Antigravity — never silently fall back from `delegate_task` in T3 Code), follow `native_swarm` rules:
-     - Route workers through Tier 3. Pin the Tier 4 `@verifier` to a different provider or model from the builder via the coordinator prompt or Members tab. The agent frontmatter `model:` field accepts `inherit|flash|pro`.
+     - Route workers through Tier 3. Prefer a Tier 4 `@verifier` on a different provider or model from the builder (**Soft Cross-Model Review**; if unavailable/disallowed, fall back to the current provider in a fresh context without hard-blocking). The agent frontmatter `model:` field accepts `inherit|flash|pro`.
      - Give editing authors `workspace: "share"` and require them to commit before posting `[done]`; run the bundled read-only `@verifier` (`agents/verifier.md`) on `workspace: "inherit"` in a fresh context to audit test files first and verify every `file:line` + `<TEST_CMD>` before posting `PASS`.
      - Require short, structured worker reports (`file:line`, pasted command proof, blockers) since worker output tokens dominate swarm cost.
      - Coordinator never writes code; remember board tools arrive one turn after the first `swarm add`; **always land/merge a worker's commit BEFORE calling `kill`** (`kill` permanently deletes its workspace).
@@ -76,7 +76,8 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 
 ## 5. Combined Diff Review & Fix Gate
 1. Run `neon-review` in a **fresh** reviewer/worker on the integration branch against `<SPEC_PATH>` (committed + uncommitted diff, never builder summaries; `neon-review` outputs in chat and writes findings to `REVIEW.md`).
-   - **Independent routing**: The reviewer must use a different provider or model than the builder. In T3 Code, filter Tier 4 choices against `orchestrator_capabilities ∩ allowed` and the builder model.
+   - **Independent routing (Soft Cross-Model Review)**: Prefer a different provider or model than the builder. If no alternate provider is available or allowed in `orchestrator_capabilities ∩ allowed`, fall back cleanly to the current provider in a fresh context (preferring a different model/tier when available, else same model) — never hard-block solely because a second provider is unavailable.
+   - **Deterministic runner**: For automated end-to-end orchestration, use `neonskill run start --goal "<goal>" --driver direct|orca` (with `neonskill gate spec|diff|ship` enforced at each boundary).
    - **Orca**: start a fresh reviewer (`worker-start --worktree current --agent <id> --model <id> --effort <level> --json`) with an eligible Tier 4 choice and apply Section 2B if rejected.
    - **UI/E2E cost guard**: if UI changed and still needs a live walk-through before/alongside review, dispatch a **`Helium · LOW` (Tier 1)** UI runner first to collect `UI / E2E Trace` + promote deterministic tests before `Neon · HIGH` reviews.
 2. If `severity 1–2` findings exist in `REVIEW.md`:

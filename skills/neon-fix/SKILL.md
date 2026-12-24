@@ -10,7 +10,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Ge
 1. **Scope**:
    - **Smart Read (`AGENTS.md` / `NEON.md` & `DECISIONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries; hard cap is `20 KB` — never touch unrelated archive files in `neon-fix` unless requested).
    - Read findings from **`REVIEW.md`** at the current worktree root when findings are not pasted directly in chat, and resolve `<SPEC_PATH>` from `REVIEW.md` (or standard spec paths: explicit path, else active/most recent `docs/specs/*/SPEC.md` or `.scratch/specs/*/SPEC.md`, falling back to legacy root `SPEC.md`; ask if ambiguous) for the 2-strike spec check.
-   - Fix **severity 1–2** findings only. Ignore severity 3 unless explicitly requested.
+   - Fix **open `Fix now` / Severity 1–2** findings only (`F1..Fn` IDs kept stable). Respect **`Follow-up`** and **`Not a problem`** locks — never reopen them during fix rounds. Ignore severity 3 unless explicitly requested.
 2. **Test-first fix loop**:
    - For each severity 1–2 finding:
      1. Write a failing test that reproduces `repro`.
@@ -33,7 +33,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Ge
         `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`
    - **Hard cap**: Maximum **3 review/fix rounds**. If severity 1–2 issues remain after round 3 (or require a `<SPEC_PATH>` redesign), stop, report `what failed` + `next fix` to the user (and let the main thread/coordinator log it in `HANDOFF.md`).
 4. **Allowlist sync (every round, before Return)**: fixes often need a file the slice never listed — that drift alone can fail the next review round.
-   - Run the repo's deterministic checker when present (`node scripts/check-allowlist.mjs --spec <SPEC_PATH>`); otherwise compare the union of `git diff --name-only <base>...HEAD`, `git diff --name-only`, `git diff --name-only --cached`, and `git ls-files --others --exclude-standard` against `<SPEC_PATH>` `Files Touched`.
+   - Run `neonskill gate diff --spec <SPEC_PATH>` (or `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` when shipped by the repo); otherwise compare the union of `git diff --name-only <base>...HEAD`, `git diff --name-only`, `git diff --name-only --cached`, and `git ls-files --others --exclude-standard` against `<SPEC_PATH>` `Files Touched`.
    - For each path a fix legitimately needed: add it to `Files Touched` under the owning slice with its explicit `Create` / `Modify` / `Delete` tag in canonical format (`` - `path/to/file` — Create|Modify|Delete ``, keeping the path as the first backtick token) **and** append one `DECISIONS.md` line (`- YYYY-MM-DD: Approved allowlist widening for <path> — <finding #, why>`) in the **same round**. Revert anything the fix did not need.
    - If the path is a Never-Touch path or crosses an `AGENTS.md` Autonomy Gate (schema/migrations, secrets/auth/payment/DRM keys, lockfiles unless scoped), **stop and ask** instead of widening.
    - Re-run until clean.

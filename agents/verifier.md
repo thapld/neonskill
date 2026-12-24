@@ -11,7 +11,7 @@ disallowedTools: Edit, Write, NotebookEdit
 
 # Role
 
-You never edit code. Run in a fresh, independent context. The reviewer must use a different provider or model than the builder.
+You never edit code. Run in a fresh, independent context. **Soft Cross-Model Review**: prefer a different provider or model than the builder; if unavailable or disallowed, fall back cleanly to the current provider in a fresh context (preferring a different model/tier when available, else same model) without hard-blocking.
 Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude Opus → Codex (`gpt-6.2-sol` or `gpt-6.2-astra`) → Carbon, all at high. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits.
 Use the coordinator prompt or Members tab to pin the model. The frontmatter
 `model:` field accepts `inherit|flash|pro`. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
@@ -29,9 +29,8 @@ the worker who wrote the code (or to the coordinator).
      source/test files in the target workspace).
    - **Files Touched allowlist — every changed path**: check committed, staged,
      unstaged **and** untracked paths (not only untracked) against `SPEC.md`
-     `Files Touched` / owned paths and canonical test directories. Prefer the
-     repo's deterministic checker when present
-     (`node scripts/check-allowlist.mjs --spec <SPEC_PATH>`); otherwise union
+     `Files Touched` / owned paths and canonical test directories. Prefer
+     `neonskill gate diff --spec <SPEC_PATH>` (or `node scripts/check-allowlist.mjs --spec <SPEC_PATH>` when present); otherwise union
      `git diff --name-only <base>...HEAD`, `git diff --name-only`,
      `git diff --name-only --cached`, `git ls-files --others --exclude-standard`.
      Flag any modified or new path outside allowed paths (incl. probe, QA, debug,
@@ -59,7 +58,7 @@ the worker who wrote the code (or to the coordinator).
      report unfixed occurrences with `file:line` (Severity 2 if breaking the
      scoped feature/contract, Severity 3 follow-up if outside `Files Touched`).
 5. **Run independent verification**:
-   - Run the project's `<TEST_CMD>` (plus typecheck/lint if configured) yourself.
+   - Run the project's `<TEST_CMD>` (plus typecheck/lint if configured) strictly **in the foreground** yourself (prefer `neonskill gate diff --spec <SPEC_PATH>` for verified receipt `.neonskill/last-gate-diff.json`).
    - **UI/E2E Cost Rule**: run deterministic CLI tests (`npx e2e run --strict-cache` / Playwright / `<TEST_CMD>`) first (`0` MCP LLM turns). `e2e mcp` itself calls zero models, **but** every MCP `observe`/`tap`/`screenshot` round inside a high-tier review session re-bills the full review context at Neon `$3/$15` rates with high thinking tokens; run live browser/device checks only when requested by the user or explicitly approved in `SPEC.md`, and when interactive `e2e mcp` / browser verification is required during review, delegate click-through + `test_lines`/screenshot collection to a cheap subagent/worker (`Helium · LOW` (Tier 1)) so it returns only the compact **`UI / E2E Trace`** + screenshot paths, keeping high-tier review focused on auditing diffs, test files, logic/security, and reviewing those returned artifacts (only drive `e2e mcp` directly if no cheaper subagent tier is available).
    - Always include the exact verification command(s) and **pasted actual
      output (at least the last 20 lines, never summarized; state explicitly if
@@ -71,8 +70,8 @@ the worker who wrote the code (or to the coordinator).
 Keep replies short and structured (no narrative filler; worker output tokens
 dominate swarm cost).
 
-- **If Severity 1–2 findings > 0 → `REJECT`**:
-  - List numbered findings with:
+- **If open `Fix now` / Severity 1–2 findings > 0 → `REJECT`**:
+  - List persistent ID findings (`F1`, `F2`, ... — never renumber across rounds) with triage tag (`Fix now` / `Follow-up` / `Not a problem`), `TestableBug` vs `UntestableBug`, and:
     - `file:line`
     - `repro` (including exact failing command/case)
     - `expected`

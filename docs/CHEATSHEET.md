@@ -1,4 +1,4 @@
-# `neonskill` v2.17.1 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v3.0.0 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -6,7 +6,7 @@
 
 ## 1. Prompt Copy-Paste Theo Từng Pha
 
-> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. **Soft Cross-Model Review (`v3.0.0`)**: ưu tiên reviewer khác provider/model với builder; nếu thiếu provider thứ hai, fallback sạch về provider hiện tại trong context mới (không hard-block). Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
 **Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Helium + Claude Opus / Codex`):**
 ```markdown
@@ -102,8 +102,13 @@ DEAD ENDS: <ruled-out prior hypothesis / failed attempt>
 Use neon-handoff to save current progress, file:line half-done items, blockers, and the next 3 commands into HANDOFF.md before /clear.
 ```
 
-### 10) Đóng gói & Mở Draft PR (`neon-ship`)
+### 10) Đóng gói & Mở Draft PR (`neon-ship` / `neonskill gate`)
 ```text
+neonskill gate spec --spec <SPEC_PATH>
+neonskill gate diff --spec <SPEC_PATH>
+neonskill gate ship --spec <SPEC_PATH>              # mặc định chỉ verify + in Draft PR body (--execute để push & tạo PR)
+neonskill gate install-hooks [--force]              # tùy chọn cài .git/hooks/pre-push
+neonskill run start --goal "<goal>" --driver direct # hoặc --driver orca
 Use neon-ship to clean temporary files, update docs (README + 3-line CHANGELOG), verify <TEST_CMD>, and open a Draft PR.
 ```
 

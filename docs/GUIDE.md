@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v2.15.0 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.0.0 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -20,7 +20,7 @@
 
 ### 1.1 Routing theo 5 tier
 
-Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. **Soft Cross-Model Review (`v3.0.0`)**: ưu tiên reviewer khác provider/model với builder; nếu không khả dụng, fallback sạch về provider hiện tại trong context mới mà không hard-block. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
 | Tier | Vai trò | Antigravity | Codex | Claude |
 | --- | --- | --- | --- | --- |
@@ -57,7 +57,8 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc `ORCA agent installe
 | `MAP.md` *(tùy chọn)* | `docs/specs/<YYYY-MM-DD-slug>/MAP.md` hoặc `.scratch/specs/<YYYY-MM-DD-slug>/MAP.md` | Tùy repo | `neon-plan` (**Discovery Map / `Fog of war`**). Index độ phân giải thấp cho epic nhiều phiên, khóa **"Plan, don't do"** trước khi gộp sang `SPEC.md`. |
 | `SPEC.md` | `docs/specs/<YYYY-MM-DD-slug>/SPEC.md` hoặc `.scratch/specs/<YYYY-MM-DD-slug>/SPEC.md` *(fallback `SPEC.md` root cũ)* | Tùy repo (`docs/` thường track; `.scratch/` không) | `neon-plan`. Hợp đồng thực thi (khuyến nghị `≤ 25 KB`, **hard cap `40 KB`** kèm cổng `wc -c` ở `neon-plan`; schema/payload/SQL/matrix lớn tách ra file cùng cấp trong `<spec_dir>/`) gồm `Goal`, `Codebase Map`, `Files Touched` (nhãn `Create` / `Modify` / `Delete` dạng `` - `path` — Create|Modify|Delete ``), `Risks Ranked`, `Test Plan & Focused Toolsets`, `What We Will NOT Do`, `Execution Mode & Slices/Phases` + `Command Runbook`. |
 | `SPEC_AUDIT.md` *(tùy chọn)* | `<spec_dir>/SPEC_AUDIT.md` | Nằm trong `<spec_dir>` (allowlisted) | `neon-plan` Step `5.5` (**Fresh-Eyes Spec Audit** — lớp audit mù 1 pre-code trước `neon-review`/`@verifier` lớp 2 post-code). |
-| `REVIEW.md` | Gốc worktree | **Không** (untracked) | `neon-review` ghi đè mỗi vòng review. `neon-fix` đọc Severity 1–2 từ đây; `neon-ship` & `neon-merge` tự dọn sạch. |
+| `REVIEW.md` | Gốc worktree | **Không** (untracked) | `neon-review` ghi đè mỗi vòng review (ID bền vững `F1..Fn`, triage `Fix now / Follow-up / Not a problem`). `neon-fix` đọc `Fix now`; `neon-ship` & `neon-merge` tự dọn sạch. |
+| `.neonskill/` | Gốc repo | **Không** (nên vào `.gitignore`) | `neonskill gate` & `neonskill run`: `gates.json` (tùy chọn, track nếu muốn chia sẻ), `last-gate-diff.json` (receipt test theo `HEAD` SHA), `runs/<run-id>.json` (state machine resumable). |
 | `HANDOFF.md` | Gốc worktree chính / integration | **Không** (untracked, nên vào `.gitignore`) | **Single-writer**: chỉ main thread / coordinator ghi (`neon-handoff` / `neon-teamwork`). Worker song song **cấm** đụng file này. |
 | `team/` & `evals/` *(opt-in)* | Gốc repo | Tùy chọn (`team/failures.jsonl` nên ignore nếu nhiều) | Chỉ tạo khi bạn chủ động kích hoạt `/neon-eval` cho AI agent product / repeatable workflow. |
 
