@@ -780,3 +780,223 @@ test("F14: install-hooks refuses symlinks (including dangling) and warns on glob
     }
   });
 });
+
+test("F3 (Round 2): triage directive beats [closed]/[invalid] in title, PASS|REJECT ignored, mixed REJECT+PASS resolves to REJECT", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-f3-r2-"));
+  try {
+    // [closed] and [invalid] in title must NOT close findings, and explicit triage: Fix now wins
+    const bracketPath = path.join(tmpDir, "BRACKET.md");
+    fs.writeFileSync(
+      bracketPath,
+      `# Review
+
+### F1 - Socket enters [closed] state prematurely
+- file:line: src/net.mjs:44
+- triage: Fix now
+
+### F2 - Parser rejects [invalid] header without context
+- file:line: src/parse.mjs:12
+- severity: 2
+
+### F3 - Minor wording [Follow-up]
+- **Triage:** Fix now
+`,
+      "utf8"
+    );
+    const b = parseReviewFile(bracketPath);
+    assert.deepEqual(
+      b.openFixNow.map((f) => f.id),
+      ["F1", "F2", "F3"],
+      `expected F1, F2, F3 open fix_now, got open=${JSON.stringify(b.openFixNow.map((f) => f.id))} fixed=${JSON.stringify(b.fixed.map((f) => f.id))} followUps=${JSON.stringify(b.followUps.map((f) => f.id))}`
+    );
+    assert.match(b.openFixNow[0].summary, /\[closed\]/);
+
+    // Template placeholders PASS|REJECT and PASS / REJECT must be ignored (fail closed)
+    for (const tpl of ["VERDICT: PASS|REJECT\n", "VERDICT: PASS / REJECT\n"]) {
+      const p = path.join(tmpDir, "TPL.md");
+      fs.writeFileSync(p, tpl, "utf8");
+      const res = parseReviewFile(p);
+      assert.equal(res.verdict, null, `placeholder "${tpl.trim()}" must not parse as a verdict`);
+      assert.equal(res.hasPassVerdict, false);
+      assert.equal(res.ok, false);
+    }
+
+    // Mixed REJECT + trailing PASS -> REJECT always wins
+    const mixed1 = path.join(tmpDir, "MIXED1.md");
+    fs.writeFileSync(
+      mixed1,
+      "VERDICT: REJECT\n\n### F1 — Blocker [Fix now]\n- severity: 1\n\nSummary:\nVERDICT: PASS\n",
+      "utf8"
+    );
+    const m1 = parseReviewFile(mixed1);
+    assert.equal(m1.verdict, "REJECT");
+    assert.equal(m1.ok, false);
+
+    // Mixed PASS + trailing REJECT -> REJECT wins
+    const mixed2 = path.join(tmpDir, "MIXED2.md");
+    fs.writeFileSync(
+      mixed2,
+      "VERDICT: PASS\nNo issues yet.\nVERDICT: REJECT — found blocker on recheck\n",
+      "utf8"
+    );
+    const m2 = parseReviewFile(mixed2);
+    assert.equal(m2.verdict, "REJECT");
+    assert.equal(m2.ok, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("F10 (Round 2): full PEM private key block (complete & truncated) and testCmd secrets are redacted everywhere", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const keyBody1 = "MIIEowIBAAKCAQEAsecretBodyChunkOne1234567890";
+    const keyBody2 = "SECONDsecretBodyChunkTwo9876543210+/==";
+    const pemBegin = "-----" + "BEGIN ";
+    const pemEnd = "-----" + "END ";
+    const fakePemFull = `${pemBegin}RSA PRIVATE KEY-----\n${keyBody1}\n${keyBody2}\n${pemEnd}RSA PRIVATE KEY-----`;
+    const fakePemTrunc = `${pemBegin}EC PRIVATE KEY-----\n${keyBody1}\n${keyBody2}`;
+
+    const resFull = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: {
+        testCmd: `node -e ${JSON.stringify(`console.log(${JSON.stringify(fakePemFull)})`)}`,
+      },
+    });
+    assert.equal(resFull.ok, false);
+    const receiptFull = fs.readFileSync(
+      path.join(repo, ".neonskill", "last-gate-diff.json"),
+      "utf8"
+    );
+    assert.equal(receiptFull.includes(keyBody1), false, "PEM body line 1 leaked in receipt");
+    assert.equal(receiptFull.includes(keyBody2), false, "PEM body line 2 leaked in receipt");
+    assert.match(receiptFull, /\[REDACTED:Private Key\]/);
+
+    const resTrunc = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: {
+        testCmd: `node -e ${JSON.stringify(`console.log(${JSON.stringify(fakePemTrunc)})`)}`,
+      },
+    });
+    assert.equal(resTrunc.ok, false);
+    const receiptTrunc = fs.readFileSync(
+      path.join(repo, ".neonskill", "last-gate-diff.json"),
+      "utf8"
+    );
+    assert.equal(receiptTrunc.includes(keyBody1), false, "truncated PEM body line 1 leaked");
+    assert.equal(receiptTrunc.includes(keyBody2), false, "truncated PEM body line 2 leaked");
+
+    // Token inside testCmd itself must be redacted in receipt, errors, and --json CLI output
+    const cmdToken = "ghp_" + "Q".repeat(36);
+    const cliRes = spawnSync(
+      process.execPath,
+      [
+        CLI_PATH,
+        "gate",
+        "diff",
+        "--repo",
+        repo,
+        "--spec",
+        specRel,
+        "--test-cmd",
+        `node -e "process.exit(1)" --token=${cmdToken}`,
+        "--json",
+      ],
+      { encoding: "utf8" }
+    );
+    assert.notEqual(cliRes.status, 0);
+    assert.equal(cliRes.stdout.includes(cmdToken), false, "token in testCmd leaked in --json stdout");
+    assert.equal(cliRes.stderr.includes(cmdToken), false, "token in testCmd leaked in stderr");
+    const receiptCmd = fs.readFileSync(
+      path.join(repo, ".neonskill", "last-gate-diff.json"),
+      "utf8"
+    );
+    assert.equal(receiptCmd.includes(cmdToken), false, "token in testCmd leaked in receipt");
+  });
+});
+
+test("F26: trailing space in filename is preserved (not trimmed) so allowlist cannot be bypassed", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "demo.mjs "), "export const sneaky = true;\n", "utf8");
+
+    const res = runGateDiff(repo, specRel, { noTest: true });
+    assert.equal(res.ok, false, "trailing-space file must NOT match trimmed allowlist entry");
+    assert.ok(
+      res.unlistedPaths.includes("src/demo.mjs "),
+      `expected "src/demo.mjs " in unlistedPaths, got ${JSON.stringify(res.unlistedPaths)}`
+    );
+  });
+});
+
+test("F27: install-hooks --force refuses symlinked backup path", () => {
+  makeTempRepo((repo) => {
+    const hooksDir = path.join(repo, ".git", "hooks");
+    fs.mkdirSync(hooksDir, { recursive: true });
+    const hookPath = path.join(hooksDir, "pre-push");
+    fs.writeFileSync(hookPath, "#!/bin/sh\necho user-hook\n", { mode: 0o755 });
+    const victim = path.join(os.tmpdir(), `neonskill-bak-victim-${Date.now()}`);
+    fs.writeFileSync(victim, "ORIGINAL", "utf8");
+    const bakPath = `${hookPath}.pre-neonskill.bak`;
+    fs.symlinkSync(victim, bakPath);
+    try {
+      const res = installGitHooks(repo, { force: true });
+      assert.equal(res.ok, false);
+      assert.match(res.error, /symlink/i);
+      assert.equal(fs.readFileSync(victim, "utf8"), "ORIGINAL");
+    } finally {
+      fs.rmSync(victim, { force: true });
+    }
+  });
+});
+
+test("F28: gate ship checks Reviewed-HEAD against current HEAD", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const x = 1;\n", "utf8");
+    git(repo, ["add", specRel, "src/demo.mjs"]);
+    git(repo, ["commit", "-m", "feat: first"]);
+    const firstSha = git(repo, ["rev-parse", "HEAD"]);
+
+    fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const x = 2;\n", "utf8");
+    git(repo, ["add", "src/demo.mjs"]);
+    git(repo, ["commit", "-m", "feat: second"]);
+    const secondSha = git(repo, ["rev-parse", "HEAD"]);
+
+    // Stale Reviewed-HEAD fails closed
+    fs.writeFileSync(
+      path.join(repo, "REVIEW.md"),
+      `VERDICT: PASS\nReviewed-HEAD: ${firstSha}\nNo findings.\n`,
+      "utf8"
+    );
+    const parsedStale = parseReviewFile(path.join(repo, "REVIEW.md"));
+    assert.equal(parsedStale.reviewedHead, firstSha);
+
+    const staleShip = runGateShip(repo, specRel, {
+      cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+    });
+    assert.equal(staleShip.ok, false);
+    assert.match(staleShip.errors.join("\n"), /Reviewed-HEAD|re-run review/i);
+
+    // Matching Reviewed-HEAD passes
+    fs.writeFileSync(
+      path.join(repo, "REVIEW.md"),
+      `VERDICT: PASS\nReviewed-HEAD: ${secondSha}\nNo findings.\n`,
+      "utf8"
+    );
+    const okShip = runGateShip(repo, specRel, {
+      cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+    });
+    assert.equal(okShip.ok, true, okShip.errors.join("\n"));
+
+    // Mismatched expectedReviewedHead option also fails closed
+    const badExpected = runGateShip(repo, specRel, {
+      expectedReviewedHead: firstSha,
+      cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+    });
+    assert.equal(badExpected.ok, false);
+    assert.match(badExpected.errors.join("\n"), /expectedReviewedHead|re-run review/i);
+  });
+});

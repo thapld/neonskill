@@ -122,7 +122,27 @@ test("drivers: direct builds safe argv arrays and orca uses new-top-level + need
   assert.equal(rCodex.cmd, "codex");
   assert.deepEqual(rCodex.args, ["exec", "--json", "--model", "gpt-6.2-sol", "hi"]);
 
-  const orca = createDriver("orca", { exec: fakeExec });
+  const fakeOrcaEnvelopeExec = (cmd, args) => {
+    recordedCalls.push({ cmd, args });
+    return {
+      status: 0,
+      stdout: JSON.stringify(
+        {
+          ok: true,
+          result: {
+            dispatchId: "ctx_real_001",
+            state: "ready",
+            workspace: "repo_abc::/tmp/wt/slice-1",
+          },
+        },
+        null,
+        2
+      ),
+      stderr: "",
+    };
+  };
+
+  const orca = createDriver("orca", { exec: fakeOrcaEnvelopeExec });
   const rOrca = orca.runRole({
     role: "slice",
     roleSpec: { agent: "codex", model: "gpt-6.2-sol", effort: "medium" },
@@ -132,6 +152,10 @@ test("drivers: direct builds safe argv arrays and orca uses new-top-level + need
     parentWorktree: "parent-wt",
   });
   assert.equal(rOrca.ok, true);
+  assert.equal(rOrca.pending, true);
+  assert.equal(rOrca.dispatchId, "ctx_real_001");
+  assert.equal(rOrca.worktreeId, "repo_abc::/tmp/wt/slice-1");
+  assert.equal(rOrca.worktreePath, "/tmp/wt/slice-1");
   assert.equal(recordedCalls[1].cmd, "orca");
   assert.ok(recordedCalls[1].args.includes("new-top-level"));
   assert.equal(recordedCalls[1].args.includes("new-child"), false);
@@ -434,51 +458,120 @@ test("F4 & F20: claude includes --verbose + --effort + permission-mode, codex/ag
   }
 });
 
-test("F5: orca driver pauses in waiting_worker, reuses single worktreeId, releases on completion, and fails closed on missing itemId", () => {
+test("F5: orca driver unwraps real pretty-printed envelopes, parses workspace & items, pauses in waiting_worker, reuses worktreeId, and fails closed without dispatchId", () => {
   withTempDir((repo) => {
     const orcaCalls = [];
     let showState = "ready";
+    const fullWorkspace = `repo_id_99::${repo}`;
     const fakeOrcaExec = (_cmd, args) => {
       orcaCalls.push(args);
       if (args[0] === "orchestration" && args[1] === "worker-start") {
         return {
           status: 0,
-          stdout: JSON.stringify({
-            dispatchId: "ctx_abc123",
-            worktree: "wt_run_1",
-            worktreePath: repo,
-            state: "ready",
-          }),
+          stdout: JSON.stringify(
+            {
+              ok: true,
+              result: {
+                dispatchId: "ctx_abc123",
+                workspace: fullWorkspace,
+                state: "ready",
+              },
+            },
+            null,
+            2
+          ),
           stderr: "",
         };
       }
       if (args[0] === "orchestration" && args[1] === "worker-show") {
         return {
           status: 0,
-          stdout: JSON.stringify({ dispatchId: "ctx_abc123", state: showState }),
+          stdout: JSON.stringify(
+            {
+              id: "rpc_show_1",
+              ok: true,
+              result: {
+                dispatchId: "ctx_abc123",
+                state: showState,
+                worktree: {
+                  id: fullWorkspace,
+                  path: repo,
+                },
+              },
+            },
+            null,
+            2
+          ),
           stderr: "",
         };
       }
       if (args[0] === "orchestration" && args[1] === "worker-release") {
         return {
           status: 0,
-          stdout: JSON.stringify({ status: "released" }),
+          stdout: JSON.stringify({ ok: true, result: { status: "released" } }, null, 2),
+          stderr: "",
+        };
+      }
+      if (args[0] === "bot" && args[1] === "item" && args[2] === "add") {
+        return {
+          status: 0,
+          stdout: JSON.stringify(
+            {
+              id: "rpc_add_1",
+              ok: true,
+              result: {
+                item: { number: 572 },
+              },
+            },
+            null,
+            2
+          ),
           stderr: "",
         };
       }
       if (args[0] === "bot" && args[1] === "item" && args[2] === "set") {
-        return { status: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
+        return { status: 0, stdout: JSON.stringify({ ok: true, result: {} }), stderr: "" };
       }
       return { status: 0, stdout: "{}", stderr: "" };
     };
 
     const driver = createDriver("orca", { exec: fakeOrcaExec });
 
+    // Real envelope & plain-text parsing for createItem
+    const createdEnv = driver.createItem({ title: "Env item", cwd: repo });
+    assert.equal(createdEnv.ok, true);
+    assert.equal(createdEnv.itemId, "572");
+
+    const plainDriver = createDriver("orca", {
+      exec: () => ({ status: 0, stdout: "item 572 · Planned · Env item\n", stderr: "" }),
+    });
+    const createdPlain = plainDriver.createItem({ title: "Plain item", cwd: repo });
+    assert.equal(createdPlain.ok, true);
+    assert.equal(createdPlain.itemId, "572");
+
     // Missing itemId fails closed on surfaceGate (no bogus <runId>-gate2 invented)
     const missingItem = driver.surfaceGate({ gateType: "gate2", ask: "Approve?" });
     assert.equal(missingItem.ok, false);
 
-    // startRun pauses in waiting_worker after worker-start returns ready
+    // Fail closed when worker-start returns ready/pending WITHOUT dispatchId
+    const noDispatchDriver = createDriver("orca", {
+      exec: () => ({
+        status: 0,
+        stdout: JSON.stringify({ ok: true, result: { state: "ready", workspace: fullWorkspace } }, null, 2),
+        stderr: "",
+      }),
+    });
+    const failedNoDispatch = startRun(repo, {
+      runId: "orca-no-dispatch",
+      goal: "Missing dispatchId must fail closed",
+      driver: "orca",
+      itemId: "42",
+      driverInstance: noDispatchDriver,
+    });
+    assert.equal(failedNoDispatch.status, "failed");
+    assert.match(failedNoDispatch.haltReason, /dispatchId/i);
+
+    // startRun pauses in waiting_worker after worker-start returns ready envelope
     const started = startRun(repo, {
       runId: "orca-async-1",
       goal: "Async orca test",
@@ -488,13 +581,14 @@ test("F5: orca driver pauses in waiting_worker, reuses single worktreeId, releas
     });
     assert.equal(started.status, "waiting_worker");
     assert.equal(started.activeWorker.dispatchId, "ctx_abc123");
-    assert.equal(started.worktreeId, "wt_run_1");
+    assert.equal(started.worktreeId, fullWorkspace);
+    assert.equal(started.worktreePath, repo);
 
     // Resume while still ready stays waiting_worker
     const stillWaiting = resumeRun(repo, "orca-async-1", { driverInstance: driver });
     assert.equal(stillWaiting.status, "waiting_worker");
 
-    // Once worker completes, it releases ctx_abc123 and reuses --worktree wt_run_1 (no --repo)
+    // Once worker completes, it releases ctx_abc123 and reuses --worktree <fullWorkspace> (no --repo)
     showState = "succeeded";
     const next = resumeRun(repo, "orca-async-1", { driverInstance: driver });
     assert.equal(next.status, "waiting_worker");
@@ -507,7 +601,7 @@ test("F5: orca driver pauses in waiting_worker, reuses single worktreeId, releas
     )[1];
     assert.ok(secondStart, "must start second stage worker");
     const wtIdx = secondStart.indexOf("--worktree");
-    assert.equal(secondStart[wtIdx + 1], "wt_run_1");
+    assert.equal(secondStart[wtIdx + 1], fullWorkspace);
     assert.equal(secondStart.includes("--repo"), false);
   });
 });
@@ -701,5 +795,304 @@ test("F13 & F16: real runner handlers run gate_spec, gate_diff, review (REVIEW.m
     assert.match(resumed.prBody, /PERSISTED_TEST_OK/);
     assert.match(resumed.prBody, /F1/);
     assert.ok(calls >= 5);
+  });
+});
+
+test("F22: parseStructuredOutput extracts GRILL_QUESTIONS from real agy 1.6.4 stream-json result.response and step_update deltas", () => {
+  const realAgyStream = [
+    JSON.stringify({ event: "step_update", step_update: { text_delta: "GRILL_" } }),
+    JSON.stringify({ event: "step_update", step_update: { text_delta: "QUESTIONS:\n1. Auth mode?\n- JWT\n- Session\n" } }),
+    JSON.stringify({
+      event: "result",
+      result: {
+        conversation_id: "conv-123",
+        status: "SUCCESS",
+        response: "GRILL_QUESTIONS:\n1. Auth mode?\n- (Recommended) JWT\n- Session\n",
+      },
+    }),
+  ].join("\n");
+
+  const parsed = parseStructuredOutput(realAgyStream);
+  assert.equal(parsed.grillQuestions.length, 1);
+  assert.equal(parsed.grillQuestions[0].question, "Auth mode?");
+  assert.deepEqual(parsed.grillQuestions[0].options, ["(Recommended) JWT", "Session"]);
+
+  // Streaming-only (no final result object) concatenates step_update.text_delta
+  const deltaOnly = [
+    JSON.stringify({ event: "step_update", step_update: { text_delta: "GRILL_QUESTIONS:\n1. Cache?\n" } }),
+    JSON.stringify({ event: "step_update", step_update: { text_delta: "- Redis\n- Memory\n" } }),
+  ].join("\n");
+  const parsedDelta = parseStructuredOutput(deltaOnly);
+  assert.equal(parsedDelta.grillQuestions.length, 1);
+  assert.deepEqual(parsedDelta.grillQuestions[0].options, ["Redis", "Memory"]);
+});
+
+test("F21 & F3 (Round 2): VERDICT REJECT with open findings enters fix -> re-review; stale REVIEW.md removed; 0-finding REJECT fails closed", async () => {
+  const { execFileSync } = await import("node:child_process");
+  withTempDir((repo) => {
+    const git = (args) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test User"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# F21\n", "utf8");
+    git(["add", "README.md"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "feat/f21"]);
+
+    // 1. Stale REVIEW.md with VERDICT: PASS must be removed before review -> fails closed when reviewer writes nothing
+    fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nOld stale pass.\n", "utf8");
+    const staleDriver = createDriver("direct", {
+      exec: () => ({ status: 0, stdout: JSON.stringify({ result: "did not write REVIEW.md" }), stderr: "" }),
+    });
+    const staleRun = startRun(repo, {
+      runId: "stale-review",
+      goal: "Stale review check",
+      skipGrill: true,
+      driverInstance: staleDriver,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: "SPEC.md" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+      },
+    });
+    assert.equal(staleRun.status, "failed");
+    assert.match(staleRun.haltReason, /REVIEW\.md not found/i);
+
+    // 2. VERDICT: REJECT with 0 parseable open findings fails closed
+    const zeroRejectDriver = createDriver("direct", {
+      exec: () => {
+        fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: REJECT\nNo structured findings.\n", "utf8");
+        return { status: 0, stdout: JSON.stringify({ result: "rejected" }), stderr: "" };
+      },
+    });
+    const zeroReject = startRun(repo, {
+      runId: "zero-reject",
+      goal: "Zero finding reject",
+      skipGrill: true,
+      driverInstance: zeroRejectDriver,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: "SPEC.md" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+      },
+    });
+    assert.equal(zeroReject.status, "failed");
+    assert.match(zeroReject.haltReason, /REJECT.*0 parseable open findings/i);
+
+    // 3. Full real-handler E2E: Round 1 writes VERDICT: REJECT + F1 [Fix now] -> fix -> gate_diff -> Round 2 PASS -> gate_ship
+    let reviewRound = 0;
+    let fixCalled = false;
+    const f21Driver = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const prompt = args.join(" ");
+        if (/Scout repository/i.test(prompt)) {
+          return { status: 0, stdout: JSON.stringify({ result: "README.md:1" }), stderr: "" };
+        }
+        if (/Write SPEC\.md/i.test(prompt)) {
+          const m = prompt.match(/exact path `([^`]+)`/);
+          const abs = path.join(repo, m[1]);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(
+            abs,
+            `# SPEC\n\n**Grill Status:** Completed (1 question answered)\n\n## Goal\nF21 E2E.\n\n## Files Touched\n- \`src/val.mjs\` — Create\n\n## Test Plan\nRun node.\n`,
+            "utf8"
+          );
+          return { status: 0, stdout: JSON.stringify({ result: "spec written" }), stderr: "" };
+        }
+        if (/Execute slice/i.test(prompt)) {
+          fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+          fs.writeFileSync(path.join(repo, "src", "val.mjs"), "export const v = -1;\n", "utf8");
+          return { status: 0, stdout: JSON.stringify({ result: "sliced uncommitted" }), stderr: "" };
+        }
+        if (/Run neon-review/i.test(prompt)) {
+          reviewRound += 1;
+          if (reviewRound === 1) {
+            fs.writeFileSync(
+              path.join(repo, "REVIEW.md"),
+              "VERDICT: REJECT\n\n### F1 — Negative value bug [Fix now]\n- file:line: src/val.mjs:1\n- severity: 1\n",
+              "utf8"
+            );
+          } else {
+            fs.writeFileSync(
+              path.join(repo, "REVIEW.md"),
+              "VERDICT: PASS\n\n### F1 — Negative value bug [Fixed]\n- file:line: src/val.mjs:1\n",
+              "utf8"
+            );
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "reviewed" }), stderr: "" };
+        }
+        if (/Run neon-fix/i.test(prompt)) {
+          fixCalled = true;
+          fs.writeFileSync(path.join(repo, "src", "val.mjs"), "export const v = 42;\n", "utf8");
+          return { status: 0, stdout: JSON.stringify({ result: "fixed uncommitted" }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    const f21Run = startRun(repo, {
+      runId: "f21-e2e",
+      goal: "F21 and F25 E2E",
+      skipGrill: true,
+      driver: "direct",
+      driverInstance: f21Driver,
+      cliOverrides: {
+        baseBranch: "main",
+        testCmd: 'node -e "console.log(\'F21_TEST_OK\')"',
+      },
+    });
+    assert.equal(f21Run.stage, "waiting_gate2", `haltReason=${f21Run.haltReason}`);
+    assert.equal(fixCalled, true, "runner must invoke fix after VERDICT: REJECT with F1 [Fix now]");
+    assert.equal(reviewRound, 2);
+    assert.equal(f21Run.findings.find((f) => f.id === "F1")?.triage, "fixed");
+    // F25: working tree must be clean (runner committed verified slice & fix edits!)
+    const status = git(["status", "--porcelain"]).trim().split("\n").filter((l) => l && !l.includes("REVIEW.md") && !l.includes(".neonskill/"));
+    assert.deepEqual(status, [], `expected clean tree after F25 commit, got: ${JSON.stringify(status)}`);
+    assert.ok(f21Run.reviewedHead, "F28: runner must record reviewedHead");
+    const reviewText = fs.readFileSync(path.join(repo, "REVIEW.md"), "utf8");
+    assert.match(reviewText, new RegExp(`Reviewed-HEAD:\\s*${f21Run.reviewedHead}`));
+  });
+});
+
+test("F6 (Round 2): ID collision on locked follow_up or open fix_now allocates fresh ID instead of dropping defect; prompt lists locked IDs", () => {
+  withTempDir((repo) => {
+    let capturedReviewPrompt = "";
+    const promptDriver = createDriver("direct", {
+      exec: (_cmd, args) => {
+        capturedReviewPrompt = args.join(" ");
+        fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo new findings.\n", "utf8");
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    // Seed a run with a locked follow_up F1 and an open fix_now F2
+    let round = 0;
+    const collisionRun = startRun(repo, {
+      runId: "f6-collision",
+      goal: "Test F6 collision",
+      skipGrill: true,
+      maxRounds: 2,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: "SPEC.md" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        fix: () => ({ ok: true }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+        review: () => {
+          round += 1;
+          if (round === 1) {
+            return {
+              ok: true,
+              findings: [
+                { id: "F1", fileLine: "src/style.mjs:5", severity: 3, summary: "Style nit: rename local var", triage: "follow_up" },
+                { id: "F2", fileLine: "src/http.mjs:10", severity: 2, summary: "Missing request timeout", triage: "fix_now" },
+              ],
+            };
+          }
+          // Round 2: reviewer collides F1 (locked follow_up) AND F2 (open fix_now) with brand-new defects!
+          return {
+            ok: true,
+            findings: [
+              { id: "F1", fileLine: "src/db.mjs:42", severity: 1, summary: "SQL injection in query builder", triage: "fix_now" },
+              { id: "F2", fileLine: "src/http.mjs:99", severity: 1, summary: "Hardcoded admin bypass token", triage: "fix_now" },
+            ],
+          };
+        },
+      },
+    });
+
+    const byId = Object.fromEntries(collisionRun.findings.map((f) => [f.id, f]));
+    assert.equal(byId.F1.triage, "follow_up", "original locked F1 stays follow_up");
+    assert.match(byId.F1.summary, /Style nit/);
+    assert.equal(byId.F2.summary, "Missing request timeout", "original F2 summary must not be clobbered");
+    assert.ok(byId.F3, "collided defect on F1 must be allocated fresh F3");
+    assert.equal(byId.F3.triage, "fix_now");
+    assert.match(byId.F3.summary, /SQL injection/);
+    assert.ok(byId.F4, "collided defect on F2 must be allocated fresh F4");
+    assert.equal(byId.F4.triage, "fix_now");
+    assert.match(byId.F4.summary, /Hardcoded admin bypass/);
+
+    // Resume prompt check: reviewer prompt must list BOTH open and locked/closed IDs
+    const rState = loadRunState(repo, "f6-collision");
+    rState.stage = "review";
+    rState.status = "running";
+    rState.round = 1;
+    fs.writeFileSync(getRunStatePath(repo, "f6-collision"), JSON.stringify(rState, null, 2));
+    resumeRun(repo, "f6-collision", {
+      driverInstance: promptDriver,
+      stepHandlers: {
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.match(capturedReviewPrompt, /Locked\/closed IDs/i);
+    assert.match(capturedReviewPrompt, /F1.*follow_up/i);
+    assert.match(capturedReviewPrompt, /F2.*Missing request timeout/i);
+  });
+});
+
+test("F23: runner leaves baseBranch null when --base omitted so .neonskill/gates.json baseBranch is honored", async () => {
+  const { execFileSync } = await import("node:child_process");
+  withTempDir((repo) => {
+    const git = (args) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test User"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# Base\n", "utf8");
+    git(["add", "README.md"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "develop"]);
+    fs.mkdirSync(path.join(repo, ".neonskill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".neonskill", "gates.json"),
+      JSON.stringify({ baseBranch: "develop", testCmd: 'node -e "console.log(\'CFG_BASE_OK\')"' }),
+      "utf8"
+    );
+    git(["add", ".neonskill/gates.json"]);
+    git(["commit", "-m", "chore: gates.json baseBranch=develop"]);
+    git(["checkout", "-b", "feat/dev-based"]);
+
+    const drv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const prompt = args.join(" ");
+        if (/Write SPEC\.md/i.test(prompt)) {
+          const m = prompt.match(/exact path `([^`]+)`/);
+          const abs = path.join(repo, m[1]);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(
+            abs,
+            `# SPEC\n\n**Grill Status:** Completed (1 question)\n\n## Goal\nF23.\n\n## Files Touched\n- \`src/dev.mjs\` — Create\n\n## Test Plan\nRun node.\n`,
+            "utf8"
+          );
+        } else if (/Execute slice/i.test(prompt)) {
+          fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+          fs.writeFileSync(path.join(repo, "src", "dev.mjs"), "export const ok = true;\n", "utf8");
+        } else if (/Run neon-review/i.test(prompt)) {
+          fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    const run = startRun(repo, {
+      runId: "f23-run",
+      goal: "Respect gates.json baseBranch",
+      skipGrill: true,
+      driver: "direct",
+      driverInstance: drv,
+    });
+    assert.equal(run.baseBranch, null, "baseBranch must not be auto-filled when --base was omitted");
+    assert.equal(run.stage, "waiting_gate2", `haltReason=${run.haltReason}`);
+    const receipt = JSON.parse(
+      fs.readFileSync(path.join(repo, ".neonskill", "last-gate-diff.json"), "utf8")
+    );
+    assert.equal(receipt.baseRef, "develop");
   });
 });

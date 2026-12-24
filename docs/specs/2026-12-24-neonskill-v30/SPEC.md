@@ -53,6 +53,7 @@ Top 3 riskiest files:
 - `README.md` — Modify
 - `docs/GUIDE.md` — Modify
 - `docs/CHEATSHEET.md` — Modify
+- `tests/cli.test.mjs` — Modify
 - `tests/gate.test.mjs` — Create
 - `tests/runner.test.mjs` — Create
 
