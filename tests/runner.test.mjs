@@ -1313,3 +1313,138 @@ test("F25 (Round 3): full neonskill run commits slice with git rm and git mv cle
     assert.equal(fs.existsSync(path.join(repo, "src", "move-new.mjs")), true);
   });
 });
+
+test("F33: full neonskill run commits slice replacing src/dir/x.mjs with file src/dir and reaches waiting_gate2", async () => {
+  const { execFileSync } = await import("node:child_process");
+  withTempDir((repo) => {
+    const git = (args) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test User"]);
+    fs.mkdirSync(path.join(repo, "src", "dir"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "dir", "x.mjs"), "export const x = 1;\n", "utf8");
+    git(["add", "src"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "feat/f33-dir-to-file"]);
+
+    const drv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const prompt = args.join(" ");
+        if (/Write SPEC\.md/i.test(prompt)) {
+          const m = prompt.match(/exact path `([^`]+)`/);
+          const abs = path.join(repo, m[1]);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(
+            abs,
+            `# SPEC\n\n**Grill Status:** Completed (1 question)\n\n## Goal\nF33 dir to file.\n\n## Files Touched\n- \`src/dir/x.mjs\` — Delete\n- \`src/dir\` — Create\n\n## Test Plan\nRun node.\n`,
+            "utf8"
+          );
+        } else if (/Execute slice/i.test(prompt)) {
+          fs.rmSync(path.join(repo, "src", "dir"), { recursive: true, force: true });
+          fs.writeFileSync(path.join(repo, "src", "dir"), "export const dirFile = true;\n", "utf8");
+        } else if (/Run neon-review/i.test(prompt)) {
+          fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    const run = startRun(repo, {
+      runId: "f33-dir-to-file-e2e",
+      goal: "Replace directory with file in slice",
+      skipGrill: true,
+      driver: "direct",
+      driverInstance: drv,
+      cliOverrides: {
+        baseBranch: "main",
+        testCmd: 'node -e "console.log(\'F33_OK\')"',
+      },
+    });
+    assert.equal(run.stage, "waiting_gate2", `haltReason=${run.haltReason}`);
+    assert.equal(run.status, "waiting");
+    assert.equal(fs.lstatSync(path.join(repo, "src", "dir")).isFile(), true);
+  });
+});
+
+test("F34: round 2 VERDICT: PASS re-triaging open F1 as [Follow-up] or [Not a problem] demotes F1 without creating bogus F2", async () => {
+  const { execFileSync } = await import("node:child_process");
+  for (const [label, round2Review, expectedTriage] of [
+    [
+      "follow-up",
+      "VERDICT: PASS\n\n### F1 - Defer minor edge-case cleanup to next milestone [Follow-up]\n- file:line: src/val.mjs:1\n",
+      "follow_up",
+    ],
+    [
+      "not-a-problem",
+      "VERDICT: PASS\n\n### F1 - Verified caller already guards negative input [Not a problem]\n- file:line: src/val.mjs:1\n",
+      "not_a_problem",
+    ],
+  ]) {
+    withTempDir((repo) => {
+      const git = (args) =>
+        execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      git(["init", "-b", "main"]);
+      git(["config", "user.email", "test@example.com"]);
+      git(["config", "user.name", "Test User"]);
+      fs.writeFileSync(path.join(repo, "README.md"), "# F34\n", "utf8");
+      git(["add", "README.md"]);
+      git(["commit", "-m", "initial"]);
+      git(["checkout", "-b", "feat/f34"]);
+
+      let reviewRound = 0;
+      const drv = createDriver("direct", {
+        exec: (_cmd, args) => {
+          const prompt = args.join(" ");
+          if (/Write SPEC\.md/i.test(prompt)) {
+            const m = prompt.match(/exact path `([^`]+)`/);
+            const abs = path.join(repo, m[1]);
+            fs.mkdirSync(path.dirname(abs), { recursive: true });
+            fs.writeFileSync(
+              abs,
+              `# SPEC\n\n**Grill Status:** Completed (1 question)\n\n## Goal\nF34.\n\n## Files Touched\n- \`src/val.mjs\` — Create\n\n## Test Plan\nRun node.\n`,
+              "utf8"
+            );
+          } else if (/Execute slice/i.test(prompt)) {
+            fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+            fs.writeFileSync(path.join(repo, "src", "val.mjs"), "export const v = -5;\n", "utf8");
+          } else if (/Run neon-review/i.test(prompt)) {
+            reviewRound += 1;
+            if (reviewRound === 1) {
+              fs.writeFileSync(
+                path.join(repo, "REVIEW.md"),
+                "VERDICT: REJECT\n\n### F1 — Negative value bug [Fix now]\n- file:line: src/val.mjs:1\n- severity: 1\n",
+                "utf8"
+              );
+            } else {
+              fs.writeFileSync(path.join(repo, "REVIEW.md"), round2Review, "utf8");
+            }
+          } else if (/Run neon-fix/i.test(prompt)) {
+            fs.writeFileSync(path.join(repo, "src", "val.mjs"), "export const v = 0;\n", "utf8");
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+        },
+      });
+
+      const run = startRun(repo, {
+        runId: `f34-${label}`,
+        goal: "Demote open F1 to follow_up or not_a_problem",
+        skipGrill: true,
+        driver: "direct",
+        driverInstance: drv,
+        cliOverrides: {
+          baseBranch: "main",
+          testCmd: 'node -e "console.log(\'F34_OK\')"',
+        },
+      });
+      assert.equal(run.stage, "waiting_gate2", `${label}: haltReason=${run.haltReason}`);
+      assert.equal(
+        run.findings.length,
+        1,
+        `${label}: must NOT create bogus F2, got ${JSON.stringify(run.findings)}`
+      );
+      assert.equal(run.findings[0].id, "F1");
+      assert.equal(run.findings[0].triage, expectedTriage);
+    });
+  }
+});

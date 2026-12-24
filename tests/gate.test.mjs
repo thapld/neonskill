@@ -1313,3 +1313,30 @@ test("F32 (Round 3): on POSIX, literal backslash filename 'src\\demo.mjs' is NOT
     assert.equal(res.errors.join("\n").includes(fakeAws), false, "raw AWS key must never leak");
   });
 });
+
+test("F33: commitVerifiedChanges handles replacing directory src/dir/x.mjs with regular file src/dir without ENOTDIR or index conflict", () => {
+  makeTempRepo((repo) => {
+    fs.mkdirSync(path.join(repo, "src", "dir"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "dir", "x.mjs"), "export const x = 1;\n", "utf8");
+    git(repo, ["add", "src"]);
+    git(repo, ["commit", "-m", "seed src/dir/x.mjs"]);
+
+    // Replace directory src/dir (containing tracked x.mjs) with regular file src/dir
+    fs.rmSync(path.join(repo, "src", "dir"), { recursive: true, force: true });
+    fs.writeFileSync(path.join(repo, "src", "dir"), "export const dirAsFile = true;\n", "utf8");
+
+    const commitRes = commitVerifiedChanges(
+      repo,
+      ["src/dir/x.mjs", "src/dir"],
+      "test: replace dir with regular file"
+    );
+    assert.equal(commitRes.ok, true, commitRes.error);
+    assert.equal(commitRes.committed, true);
+    assert.equal(git(repo, ["status", "--porcelain"]), "");
+    assert.equal(fs.lstatSync(path.join(repo, "src", "dir")).isFile(), true);
+    assert.equal(
+      fs.readFileSync(path.join(repo, "src", "dir"), "utf8"),
+      "export const dirAsFile = true;\n"
+    );
+  });
+});
