@@ -407,3 +407,376 @@ test("CLI gate spec --json works end-to-end", () => {
     assert.equal(parsed.command, "gate spec");
   });
 });
+
+test("F1: gate diff hard-fails on unresolvable --base ref and falls back to origin/<base> when local is absent", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const bad = runGateDiff(repo, specRel, {
+      noTest: true,
+      cliOverrides: { baseBranch: "does-not-exist-typo" },
+    });
+    assert.equal(bad.ok, false);
+    assert.match(bad.errors.join("\n"), /does-not-exist-typo/i);
+
+    // Create bare remote with branch 'release', remove local ref, verify origin/release resolves cleanly
+    const remoteDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-remote-"));
+    try {
+      git(remoteDir, ["init", "--bare", "-b", "release"]);
+      git(repo, ["remote", "add", "origin", remoteDir]);
+      git(repo, ["push", "origin", "main:release"]);
+      const res = runGateDiff(repo, specRel, {
+        noTest: true,
+        cliOverrides: { baseBranch: "release" },
+      });
+      assert.equal(res.ok, true, res.errors.join("\n"));
+      assert.equal(res.baseBranch, "origin/release");
+    } finally {
+      fs.rmSync(remoteDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test("F2: receipt binds treeDigest/specPath/baseRef/testCmd, gate diff failure invalidates stale receipt, and gate ship refuses dirty tree", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const x = 1;\n", "utf8");
+    git(repo, ["add", specRel, "src/demo.mjs"]);
+    git(repo, ["commit", "-m", "feat: demo"]);
+    fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+
+    const pass = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: { testCmd: 'node -e "console.log(\'TREE_OK\')"' },
+    });
+    assert.equal(pass.ok, true, pass.errors.join("\n"));
+    const r1 = JSON.parse(
+      fs.readFileSync(path.join(repo, ".neonskill", "last-gate-diff.json"), "utf8")
+    );
+    assert.equal(r1.ok, true);
+    assert.match(r1.treeDigest, /^[0-9a-f]{64}$/);
+    assert.equal(r1.baseRef, "main");
+    assert.equal(r1.specPath, specRel);
+
+    // Dirty tree (unstaged change) must be refused by gate ship
+    fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const x = 2;\n", "utf8");
+    const dirtyShip = runGateShip(repo, specRel, {
+      cliOverrides: { testCmd: 'node -e "console.log(\'TREE_OK\')"' },
+    });
+    assert.equal(dirtyShip.ok, false);
+    assert.match(dirtyShip.errors.join("\n"), /dirty|uncommitted|commit/i);
+
+    // Failing gate diff must overwrite receipt with ok: false so stale passing receipt cannot mask failure
+    const failDiff = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: { testCmd: 'node -e "process.exit(1)"' },
+    });
+    assert.equal(failDiff.ok, false);
+    const r2 = JSON.parse(
+      fs.readFileSync(path.join(repo, ".neonskill", "last-gate-diff.json"), "utf8")
+    );
+    assert.equal(r2.ok, false);
+    assert.notEqual(r2.treeDigest, r1.treeDigest);
+
+    // Restore clean tree and verify testCmd change forces fresh run in gate ship
+    git(repo, ["checkout", "--", "src/demo.mjs"]);
+    const passA = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: { testCmd: 'node -e "console.log(\'CMD_A\')"' },
+    });
+    assert.equal(passA.ok, true);
+    const shipB = runGateShip(repo, specRel, {
+      cliOverrides: { testCmd: 'node -e "console.log(\'CMD_B\')"' },
+    });
+    assert.equal(shipB.ok, true, shipB.errors.join("\n"));
+    assert.match(shipB.prBody, /CMD_B/);
+    assert.doesNotMatch(shipB.prBody, /CMD_A/);
+  });
+});
+
+test("F3 & F19: review-parser fails closed on missing/REJECT/unclosed-fence/unparsed findings and supports realistic markdown shapes", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-f3-"));
+  try {
+    // Missing REVIEW.md fails closed
+    const missing = parseReviewFile(path.join(tmpDir, "MISSING.md"));
+    assert.equal(missing.exists, false);
+    assert.equal(missing.ok, false);
+
+    // VERDICT: REJECT fails closed
+    const rejectPath = path.join(tmpDir, "REJECT.md");
+    fs.writeFileSync(rejectPath, "VERDICT: REJECT\nNeeds rework.\n", "utf8");
+    const reject = parseReviewFile(rejectPath);
+    assert.equal(reject.verdict, "REJECT");
+    assert.equal(reject.ok, false);
+
+    // Prose claiming critical bugs without structured findings fails closed
+    const prosePath = path.join(tmpDir, "PROSE.md");
+    fs.writeFileSync(
+      prosePath,
+      "Found 3 critical bugs in the authentication handler and parser.\n",
+      "utf8"
+    );
+    const prose = parseReviewFile(prosePath);
+    assert.equal(prose.ok, false);
+    assert.ok(prose.unparsedFindingsWarning || prose.parseError);
+
+    // Unclosed code fence must not swallow findings after it
+    const fencePath = path.join(tmpDir, "FENCE.md");
+    fs.writeFileSync(
+      fencePath,
+      "```js\nconst a = 1;\n\n### F1 — Hidden bug [Fix now]\n- severity: 1\n",
+      "utf8"
+    );
+    const fence = parseReviewFile(fencePath);
+    assert.equal(fence.ok, false);
+    assert.ok(fence.parseError || fence.unparsedFindingsWarning);
+    assert.ok(fence.openFixNow.some((f) => f.id === "F1"));
+
+    // Realistic shapes + prose '(closed)' with explicit Triage: Fix now must stay fix_now!
+    // Also F19: legacy finding marked [Fixed] does not block; **Triage:** Follow-up parses as follow_up
+    const shapesPath = path.join(tmpDir, "SHAPES.md");
+    fs.writeFileSync(
+      shapesPath,
+      `# Review
+
+- **[F1]** Socket left (closed) abruptly on timeout
+  - file:line: src/net.mjs:22
+  - **Triage:** Fix now
+
+- \`F2\` Style nit
+  - **Triage:** Follow-up
+
+| F3 | Missing guard | src/a.mjs:9 | Severity 2 | Fix now |
+
+**F4** Standalone paragraph bug
+- severity: 2
+- **Triage:** Follow-up
+
+### Finding F5: Heading prefix
+- **Severity:** 1
+
+### 1. SQL injection
+- **Severity:** 1
+- [Fixed]
+
+### 2. Unfixed legacy bug
+- **Severity:** 2
+`,
+      "utf8"
+    );
+    const shapes = parseReviewFile(shapesPath);
+    assert.equal(shapes.exists, true);
+    assert.deepEqual(
+      shapes.openFixNow.map((f) => f.id),
+      ["F1", "F3", "F5", "legacy-2"]
+    );
+    assert.deepEqual(
+      shapes.followUps.map((f) => f.id),
+      ["F2", "F4"]
+    );
+    assert.deepEqual(
+      shapes.fixed.map((f) => f.id),
+      ["legacy-1"]
+    );
+    assert.equal(shapes.legacySev12Count, 1);
+
+    // gate ship fails closed when REVIEW.md is missing
+    makeTempRepo((repo) => {
+      const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+      fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const x = 1;\n", "utf8");
+      git(repo, ["add", specRel, "src/demo.mjs"]);
+      git(repo, ["commit", "-m", "feat: demo"]);
+
+      const shipMissing = runGateShip(repo, specRel, {
+        cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+      });
+      assert.equal(shipMissing.ok, false);
+      assert.match(shipMissing.errors.join("\n"), /REVIEW\.md/i);
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("F8 & F9: git mv surfaces deletion (--no-renames), UTF-8 paths work (-z), and >2MB files warn", () => {
+  makeTempRepo((repo) => {
+    const utf8Spec = `# SPEC — Demo
+
+**Grill Status:** Completed (1 question)
+
+## Goal
+Handle rename, UTF-8, and large file scan.
+
+## Files Touched
+- \`src/café.txt\` — Create
+- \`src/big.txt\` — Create
+- \`src/moved.txt\` — Create
+
+## Test Plan
+Run node.
+`;
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", utf8Spec);
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "café.txt"), "bonjour\n", "utf8");
+    const bigBuf = Buffer.alloc(2 * 1024 * 1024 + 128, "a");
+    fs.writeFileSync(path.join(repo, "src", "big.txt"), bigBuf);
+
+    // UTF-8 path allowed & large file triggers explicit warning
+    const okUtf8 = runGateDiff(repo, specRel, { noTest: true });
+    assert.equal(okUtf8.ok, true, okUtf8.errors.join("\n"));
+    assert.ok(
+      okUtf8.warnings.some((w) => /2 MB|exceeds|secret-scan/i.test(w) && w.includes("src/big.txt")),
+      `expected large-file warning, got: ${JSON.stringify(okUtf8.warnings)}`
+    );
+
+    // git mv keep.txt src/moved.txt must flag keep.txt as untagged deletion!
+    git(repo, ["mv", "keep.txt", "src/moved.txt"]);
+    const mvDiff = runGateDiff(repo, specRel, { noTest: true });
+    assert.equal(mvDiff.ok, false);
+    assert.ok(
+      mvDiff.untaggedDeletes.includes("keep.txt"),
+      `expected keep.txt in untaggedDeletes, got: ${JSON.stringify(mvDiff.untaggedDeletes)}`
+    );
+  });
+});
+
+test("F10: secret leaked in test output is redacted before saving receipt and fails gate diff", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const fakeToken = "ghp_" + "Z".repeat(36);
+    const res = runGateDiff(repo, specRel, {
+      test: true,
+      cliOverrides: {
+        testCmd: `node -e "console.log('LEAKED=' + '${fakeToken}')"`,
+      },
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.errors.join("\n"), /redacted|secret/i);
+    assert.equal(res.errors.join("\n").includes(fakeToken), false);
+
+    const receiptRaw = fs.readFileSync(
+      path.join(repo, ".neonskill", "last-gate-diff.json"),
+      "utf8"
+    );
+    assert.equal(receiptRaw.includes(fakeToken), false, "receipt must never contain raw secret");
+    assert.match(receiptRaw, /\[REDACTED:GitHub Token\]/);
+  });
+});
+
+test("F11: .neonskill/gates.json is allowed tracked & untracked while ephemeral state is rejected", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, ".neonskill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".neonskill", "gates.json"),
+      JSON.stringify({ baseBranch: "main", testCmd: 'node -e "process.exit(0)"' }),
+      "utf8"
+    );
+    const untrackedDiff = runGateDiff(repo, specRel, { noTest: true });
+    assert.equal(untrackedDiff.ok, true, untrackedDiff.errors.join("\n"));
+
+    git(repo, ["add", specRel, ".neonskill/gates.json"]);
+    git(repo, ["commit", "-m", "chore: add gates.json"]);
+    fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+    const shipRes = runGateShip(repo, specRel);
+    assert.equal(shipRes.ok, true, shipRes.errors.join("\n"));
+  });
+});
+
+test("F12: gate ship --execute refuses pushing base branch and passes --base to gh pr create", () => {
+  makeTempRepo((repo) => {
+    // Put spec on main so gate spec passes on main and we specifically hit the base-branch push guard
+    git(repo, ["checkout", "main"]);
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    git(repo, ["add", specRel]);
+    git(repo, ["commit", "-m", "docs: add spec"]);
+    fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+
+    // Push from main (base branch) must be refused
+    const onMain = runGateShip(repo, specRel, {
+      execute: true,
+      cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+    });
+    assert.equal(onMain.ok, false);
+    assert.match(onMain.errors.join("\n"), /base branch|main/i);
+
+    // On feat/demo with bare origin + fake gh binary: verifies gh pr create receives --base main
+    const remoteDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-gh-remote-"));
+    const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-fake-gh-"));
+    const ghLog = path.join(fakeBinDir, "gh-args.json");
+    const fakeGh = path.join(fakeBinDir, "gh");
+    fs.writeFileSync(
+      fakeGh,
+      `#!/usr/bin/env node\nconst fs = require("node:fs");\nfs.writeFileSync(${JSON.stringify(ghLog)}, JSON.stringify(process.argv.slice(2)));\nconsole.log("https://github.com/example/repo/pull/99");\n`,
+      { mode: 0o755 }
+    );
+    const prevPath = process.env.PATH;
+    try {
+      git(remoteDir, ["init", "--bare", "-b", "main"]);
+      git(repo, ["remote", "add", "origin", remoteDir]);
+      git(repo, ["checkout", "-B", "feat/demo"]);
+      process.env.PATH = `${fakeBinDir}:${prevPath}`;
+      const executed = runGateShip(repo, specRel, {
+        execute: true,
+        cliOverrides: { testCmd: 'node -e "console.log(\'OK\')"' },
+      });
+      assert.equal(executed.ok, true, executed.errors.join("\n"));
+      assert.equal(executed.executed, true);
+      const ghArgs = JSON.parse(fs.readFileSync(ghLog, "utf8"));
+      const baseIdx = ghArgs.indexOf("--base");
+      assert.ok(baseIdx >= 0, `expected --base in gh args: ${JSON.stringify(ghArgs)}`);
+      assert.equal(ghArgs[baseIdx + 1], "main");
+    } finally {
+      process.env.PATH = prevPath;
+      fs.rmSync(remoteDir, { recursive: true, force: true });
+      fs.rmSync(fakeBinDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test("F14: install-hooks refuses symlinks (including dangling) and warns on global core.hooksPath", () => {
+  makeTempRepo((repo) => {
+    const hooksDir = path.join(repo, ".git", "hooks");
+    fs.mkdirSync(hooksDir, { recursive: true });
+    const hookPath = path.join(hooksDir, "pre-push");
+    const outsideTarget = path.join(os.tmpdir(), `neonskill-dangling-${Date.now()}`);
+    fs.symlinkSync(outsideTarget, hookPath);
+
+    const refused = installGitHooks(repo, { force: true });
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /symlink/i);
+    assert.equal(fs.existsSync(outsideTarget), false);
+    fs.unlinkSync(hookPath);
+
+    // Local core.hooksPath starting with ~/ expands safely under HOME
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-home-"));
+    const prevHome = process.env.HOME;
+    process.env.HOME = fakeHome;
+    try {
+      git(repo, ["config", "--local", "core.hooksPath", "~/custom-hooks"]);
+      const res = installGitHooks(repo);
+      assert.equal(res.ok, true, res.error);
+      assert.equal(res.hookPath, path.join(fakeHome, "custom-hooks", "pre-push"));
+      assert.equal(fs.existsSync(res.hookPath), true);
+
+      // Unset local and set global core.hooksPath via GIT_CONFIG_GLOBAL -> warning must explain override
+      git(repo, ["config", "--local", "--unset", "core.hooksPath"]);
+      const fakeGlobalCfg = path.join(fakeHome, ".gitconfig");
+      fs.writeFileSync(fakeGlobalCfg, "[core]\n  hooksPath = /tmp/global-hooks\n", "utf8");
+      const prevGlobal = process.env.GIT_CONFIG_GLOBAL;
+      process.env.GIT_CONFIG_GLOBAL = fakeGlobalCfg;
+      try {
+        const warned = installGitHooks(repo);
+        assert.equal(warned.ok, true, warned.error);
+        assert.match(warned.warning || "", /global.*core\.hooksPath/i);
+      } finally {
+        if (prevGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+        else process.env.GIT_CONFIG_GLOBAL = prevGlobal;
+      }
+    } finally {
+      process.env.HOME = prevHome;
+      fs.rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
+});

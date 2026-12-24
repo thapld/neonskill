@@ -476,3 +476,22 @@ test("Sev 3 #7: install.sh --force backs up user-owned verifier.md and --uninsta
     );
   });
 });
+
+test("F18: sub-subcommands support --help and -h exiting 0", () => {
+  withTempSandbox(({ env }) => {
+    const cases = [
+      ["gate", "spec", "--help"],
+      ["gate", "diff", "-h"],
+      ["gate", "ship", "--help"],
+      ["gate", "install-hooks", "--help"],
+      ["run", "start", "--help"],
+      ["run", "resume", "-h"],
+      ["run", "status", "--help"],
+    ];
+    for (const args of cases) {
+      const res = runCli(args, env);
+      assert.equal(res.status, 0, `${args.join(" ")} failed: ${res.stderr}`);
+      assert.match(res.stdout, /Usage:/i, `${args.join(" ")} missing Usage`);
+    }
+  });
+});

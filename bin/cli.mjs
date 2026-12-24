@@ -623,16 +623,35 @@ function readFlagValue(args, idx, name) {
   return { value: next, nextIdx: idx + 1 };
 }
 
-function handleGateCommand(args) {
-  const sub = args[1];
-  if (!sub || sub === "-h" || sub === "--help") {
-    console.log(
-      `Usage:
+function printGateUsage(sub = null) {
+  const bySub = {
+    spec: `Usage:\n  neonskill gate spec [--spec <path>] [--repo <dir>] [--json]`,
+    diff: `Usage:\n  neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
+    ship: `Usage:\n  neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
+    "install-hooks": `Usage:\n  neonskill gate install-hooks [--repo <dir>] [--force] [--json]`,
+  };
+  if (sub && bySub[sub]) {
+    console.log(bySub[sub]);
+    return;
+  }
+  console.log(
+    `Usage:
   neonskill gate spec [--spec <path>] [--repo <dir>] [--json]
   neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
   neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
   neonskill gate install-hooks [--repo <dir>] [--force] [--json]`
-    );
+  );
+}
+
+function handleGateCommand(args) {
+  const sub = args[1];
+  if (!sub || sub === "-h" || sub === "--help") {
+    printGateUsage();
+    return;
+  }
+  // F18: Support --help / -h on all gate sub-subcommands.
+  if (args.slice(2).some((a) => a === "-h" || a === "--help")) {
+    printGateUsage(sub);
     return;
   }
 
@@ -751,15 +770,33 @@ function handleGateCommand(args) {
   }
 }
 
+function printRunUsage(sub = null) {
+  const bySub = {
+    start: `Usage:\n  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
+    resume: `Usage:\n  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]`,
+    status: `Usage:\n  neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`,
+  };
+  if (sub && bySub[sub]) {
+    console.log(bySub[sub]);
+    return;
+  }
+  console.log(
+    `Usage:
+  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
+  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]
+  neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`
+  );
+}
+
 function handleRunCommand(args) {
   const sub = args[1];
   if (!sub || sub === "-h" || sub === "--help") {
-    console.log(
-      `Usage:
-  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--skip-grill] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--json]
-  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--approve-pr] [--execute] [--repo <dir>] [--dry-run] [--json]
-  neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`
-    );
+    printRunUsage();
+    return;
+  }
+  // F18: Support --help / -h on all run sub-subcommands.
+  if (args.slice(2).some((a) => a === "-h" || a === "--help")) {
+    printRunUsage(sub);
     return;
   }
 
@@ -777,6 +814,10 @@ function handleRunCommand(args) {
   let answersFile = null;
   let approvePr = false;
   let executeShip = false;
+  let allowWrites = false;
+  let itemId = null;
+  let autoItem = false;
+  let wait = false;
   let availableProviders = null;
   let allowedModels = null;
   const cliOverrides = {};
@@ -803,6 +844,16 @@ function handleRunCommand(args) {
       approvePr = true;
     } else if (arg === "--execute") {
       executeShip = true;
+    } else if (arg === "--allow-writes" || arg === "--yolo") {
+      allowWrites = true;
+    } else if (arg === "--auto-item") {
+      autoItem = true;
+    } else if (arg === "--wait") {
+      wait = true;
+    } else if (arg === "--item" || arg.startsWith("--item=")) {
+      const r = readFlagValue(args, i, "--item");
+      itemId = r.value;
+      i = r.nextIdx;
     } else if (arg === "--repo" || arg.startsWith("--repo=")) {
       const r = readFlagValue(args, i, "--repo");
       repoRoot = path.resolve(r.value);
@@ -826,6 +877,7 @@ function handleRunCommand(args) {
     } else if (arg === "--base" || arg.startsWith("--base=")) {
       const r = readFlagValue(args, i, "--base");
       baseBranch = r.value;
+      cliOverrides.baseBranch = r.value;
       i = r.nextIdx;
     } else if (arg === "--max-rounds" || arg.startsWith("--max-rounds=")) {
       const r = readFlagValue(args, i, "--max-rounds");
@@ -867,6 +919,14 @@ function handleRunCommand(args) {
       const r = readFlagValue(args, i, "--test-cmd");
       cliOverrides.testCmd = r.value;
       i = r.nextIdx;
+    } else if (arg === "--format-cmd" || arg.startsWith("--format-cmd=")) {
+      const r = readFlagValue(args, i, "--format-cmd");
+      cliOverrides.formatCmd = r.value;
+      i = r.nextIdx;
+    } else if (arg === "--lint-cmd" || arg.startsWith("--lint-cmd=")) {
+      const r = readFlagValue(args, i, "--lint-cmd");
+      cliOverrides.lintCmd = r.value;
+      i = r.nextIdx;
     } else {
       throw new Error(`Unknown run option: ${arg}`);
     }
@@ -883,6 +943,10 @@ function handleRunCommand(args) {
       maxRounds,
       skipGrill,
       dryRun,
+      allowWrites,
+      itemId,
+      autoItem,
+      wait,
       availableProviders,
       allowedModels,
       cliOverrides,
@@ -894,6 +958,9 @@ function handleRunCommand(args) {
     result = resumeRun(repoRoot, runId, {
       answers,
       answersFile,
+      itemId,
+      wait,
+      allowWrites,
       approvePr,
       executeShip,
       dryRun,
