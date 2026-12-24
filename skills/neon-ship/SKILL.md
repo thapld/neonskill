@@ -13,8 +13,8 @@ Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules. Tier 2 uses 
    - Run `neonskill gate ship --spec <SPEC_PATH>` (verifies `gate spec`, `REVIEW.md` has 0 open `Fix now` / Severity 1–2 findings, zero staged/tracked temp files, and a fresh passing `.neonskill/last-gate-diff.json` receipt for current `HEAD`; generates Draft PR body without pushing unless `--execute` is passed). Run `<TEST_CMD>` in the foreground only if no valid receipt exists.
 2. **Final docs on final diff**:
    - **Harvest `LESSON:` from `REVIEW.md` (zero-plugin loop, BEFORE committing / opening the Draft PR)**: if `REVIEW.md` (from this feature's review rounds) contains any `LESSON:` lines from structural `REJECT`s:
-     1. If the failure is already prevented deterministically by a new test, lint rule, or typecheck added during `neon-fix`, **do not add prose**.
-     2. Otherwise (repo-specific architectural/convention trap not caught by automated checks), append **1 compact line (`- YYYY-MM-DD: <mechanism & avoidance>`, ≤ 160 chars)** to `docs/LESSONS.md` (create if missing), enforcing a **hard cap of `≤ 25 active lines` and `≤ 4 KB`** (FIFO rotate oldest lines out when full) so it is PR-reviewed with zero token bloat and zero background hooks.
+     1. If the entry lacks concrete evidence or is already prevented deterministically by a new test, lint rule, or typecheck added during `neon-fix`, **do not add prose**.
+     2. Otherwise (repo-specific architectural/convention trap not caught by automated checks), append **1 compact line (`- YYYY-MM-DD: <cue> → <lesson> (evidence: <file:line or check>)`, ≤ 180 chars)** to `docs/LESSONS.md` (create if missing), enforcing a **hard cap of `≤ 25 active lines` and `≤ 4 KB`** (FIFO rotate oldest lines out when full) so it is PR-reviewed with zero token bloat and zero background hooks.
    - Update `README.md` if user-facing setup, usage, or API changed.
    - Add a **3-line changelog entry** in `CHANGELOG.md` (create if appropriate, or include in the PR body if the repo has no changelog).
    - Check new/changed UI strings for consistency.

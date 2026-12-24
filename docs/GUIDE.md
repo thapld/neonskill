@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.0.0 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.0.1 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -288,7 +288,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
   - Stage từng path cụ thể (**cấm `git add .` / `-A`**), dùng `git commit -F <file>` & `gh pr create --draft --body-file <file>` (**cấm heredoc `<<`/`<<<`**).
   - PR body bắt buộc có: **Merge-Danger Call** (`One-way door` vs `Two-way door` + blast radius), **`What I didn't touch & why`**, pasted test output, 3-line changelog.
   - Tự link PR vào T3 Code (`link_pull_request`) hoặc Orca (`orca worktree set --pr` / `orca reference add`).
-  - **Thu hoạch `LESSON:` không plugin (`v2.17.0`):** Trước commit/Draft PR, kiểm tra `REVIEW.md`: bỏ qua nếu lỗi đã được chặn bằng test/lint/typecheck mới trong `neon-fix`; nếu là bẫy kiến trúc/convention đặc thù repo chưa có check tự động, append 1 dòng `- YYYY-MM-DD: <mechanism & avoidance>` (`≤ 160` ký tự) vào `docs/LESSONS.md` (giữ hard cap `≤ 25 dòng / ≤ 4 KB`, FIFO xoay vòng dòng cũ nhất).
+  - **Thu hoạch `LESSON:` không plugin (`v2.17.0` / `v3.0.1`):** Trước commit/Draft PR, kiểm tra `REVIEW.md`: bỏ qua nếu thiếu bằng chứng hoặc đã được chặn bằng test/lint/typecheck mới trong `neon-fix`; nếu là bẫy kiến trúc/convention đặc thù repo chưa có check tự động, append 1 dòng `- YYYY-MM-DD: <cue> → <lesson> (evidence: <file:line or check>)` (`≤ 180` ký tự) vào `docs/LESSONS.md` (giữ hard cap `≤ 25 dòng / ≤ 4 KB`, FIFO xoay vòng dòng cũ nhất; `v3.0.1` thêm warning không chặn khi bullet thiếu `→` hoặc evidence).
   - Cuối lượt xuất tùy chọn **`IMPROVE`** (nếu lỗi mang tính cơ học → đề xuất **1 deterministic check** như lint/pre-commit/CI thay vì nhồi thêm chữ vào `AGENTS.md`; chỉ nhắc `team/failures.jsonl` khi `neon-eval` harness đang bật, hoặc `/learn` cho thói quen xuyên dự án), **`ITERATE`** (tối đa 3 ý tưởng v2) và prompt `neon-merge`.
 
 ### 4.9 `neon-merge` — Merge An toàn, Sync Local & Dọn Worktree

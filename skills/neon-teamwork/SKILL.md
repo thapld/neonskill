@@ -26,6 +26,7 @@ Coordinate parallel or large-scale `SPEC.md` execution. Tier 4 uses **Gemini 4 N
    - Serialize overlapping or schema/API-dependent slices into sequential waves.
 4. **Phase 0 (Read-only Discovery, optional for large/unfamiliar repos)**:
    - Use a cheap **Scout** (Tier 1, `Helium · LOW`) subagent/worker (or read-only audit `/swarm`) for broad search & file reads that returns only `path:line` + brief excerpts in a **ranked summary** before granting write ownership or spawning write workers.
+   - **Subagent I/O Ratio**: spawn a subagent only when its input is large and its returned answer is small (e.g., wide search returning `path:line` or UI trace); avoid delegating a subagent when the output is nearly as large as the input.
 5. **Capability Check, Allowlisted Model Routing (`available ∩ allowed`) & Cost Guard**:
    - **Inspect live capabilities first**: call `orchestrator_capabilities` once in T3 Code, run `ORCA agent installed --json` in Orca (`--environment local` when local), or check visible runtime options in Antigravity / Claude Code.
    - **Allowlist-First Intersection (`available ∩ allowed`, fail-closed)**:

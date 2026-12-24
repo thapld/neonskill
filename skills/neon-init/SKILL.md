@@ -14,6 +14,7 @@ Bootstrap a repo for the `neon-*` workflow. Tier 2 uses **Gemini Helium · MEDIU
 2. **Create or update `AGENTS.md`** (plain Markdown, **no YAML frontmatter**):
    - **If `AGENTS.md` already exists** (repo upgrade): audit it against the baseline below for missing **Test & Scratch Hygiene**, **Autonomy Gates**, **Prompt Injection Defense**, **Tool & Isolation Hygiene**, or volatile timestamps/active TODOs hurting implicit prompt caching, and propose a minimal non-destructive diff that preserves all existing repo-specific rules and commands.
    - Keep it **short and 100% static** at the top of prompts so Gemini implicit prompt caching applies (4,096+ tokens, up to 95% input discount) — never put timestamps, active task progress, or volatile TODOs here.
+   - **One-In, One-Out**: always-on prose is the most expensive surface; when adding a rule to `AGENTS.md`, cut, merge, or move an old rule to an on-demand skill or deterministic script/gate so it never bloats, and give any repo skill a verbatim trigger line so agents actually open it.
    - If contributors also use **Claude Code** (which reads `CLAUDE.md` by default), optionally add or keep a 1-line `CLAUDE.md` containing `@AGENTS.md` so rules stay single-sourced.
    - Include:
      - **Commands**: exact build, typecheck, lint, `<TEST_CMD>`, and (when `osv-scanner` is installed) `osv-scanner scan source -r .` as a fast, zero-LLM-quota dependency CVE scan.

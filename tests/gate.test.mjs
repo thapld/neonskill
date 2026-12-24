@@ -1340,3 +1340,36 @@ test("F33: commitVerifiedChanges handles replacing directory src/dir/x.mjs with 
     );
   });
 });
+
+test("docs/LESSONS.md 3-part evidence format passes with 0 lessons warnings", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "docs", "LESSONS.md"),
+      "- 2026-12-24: <cue> → <lesson> (evidence: lib/gate.mjs:42)\n",
+      "utf8"
+    );
+    const res = validateSpec(repo, specRel);
+    assert.equal(res.ok, true, res.errors.join("\n"));
+    const lessonWarnings = res.warnings.filter((w) => /LESSONS\.md/i.test(w));
+    assert.deepEqual(lessonWarnings, []);
+  });
+});
+
+test("docs/LESSONS.md vague bullet emits non-breaking warning", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "docs", "LESSONS.md"),
+      "- 2026-12-24: be more careful with git\n",
+      "utf8"
+    );
+    const res = validateSpec(repo, specRel);
+    assert.equal(res.ok, true, res.errors.join("\n"));
+    const lessonWarnings = res.warnings.filter((w) => /LESSONS\.md/i.test(w));
+    assert.equal(lessonWarnings.length, 1);
+    assert.match(lessonWarnings[0], /3-part evidence format/i);
+  });
+});

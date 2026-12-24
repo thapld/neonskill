@@ -12,6 +12,7 @@ Plan before coding following `AGENTS.md` (or `NEON.md`) rules. Tier 4 uses **Gem
 2. **Explore & map first** (never ask what the repo already answers):
    - **Smart Read (`AGENTS.md` / `NEON.md`, `DECISIONS.md` & `docs/LESSONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** plus targeted `rg`/`grep` for this feature's keywords instead of loading the entire file. If `docs/LESSONS.md` exists, read it once (capped `≤ 4 KB / 25 lines`) and fold relevant traps into `Risks Ranked`, `MUST NOT TOUCH`, and `Test Plan` of `<SPEC_PATH>`. Read relevant source files and test config.
    - Use a cheap **Scout** (Tier 1, `Helium · LOW`) subagent/worker for broad search & file reads that returns only `path:line` + brief excerpts (saving `Neon · HIGH` quota before writing `SPEC.md`).
+   - **Subagent I/O Ratio**: spawn a subagent only when its input is large and its returned answer is small (e.g., wide search returning `path:line` or UI trace); avoid delegating a subagent when the output is nearly as large as the input.
    - On large or unfamiliar repos, run a read-only `/swarm` audit (or read-only `research` subagents) first to map boundaries and risks before granting any write ownership.
    - Draft a **10-line Codebase Map** and **Top 3 Riskiest Files** (`path:line`, 1-based).
 3. **Adaptive Grill Gate — Mandatory by Default (BEFORE writing `SPEC.md`)**:

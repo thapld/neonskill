@@ -1,6 +1,6 @@
 {
   "name": "neonskill",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "11-skill + @verifier + opt-in neon-eval plugin + deterministic gate/run engine Gemini 4 Neon workflow suite for Antigravity, T3 Code, Orca, Claude Code, and Codex (neon-cleanup, neon-init, neon-plan, neon-slice, neon-teamwork, neon-review, neon-fix, neon-ship, neon-merge, neon-handoff, neon-eval).",
   "type": "module",
   "bin": {
