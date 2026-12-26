@@ -91,13 +91,14 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ```markdown
 ## Allowed Models
-- Tier 1 (Scout, UI): Helium low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
-- Tier 2 (light ops): Helium low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
-- Tier 3 (execution, fixes): Helium medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
-- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex gpt-6.2-sol or gpt-6.2-astra high → Carbon high.
-- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex gpt-6.2-sol or gpt-6.2-astra xhigh.
+- Tier 1 (Scout, UI): Helium low → Codex latest live (currently gpt-6-luna) low/medium → Claude haiku low/medium → Carbon low/medium.
+- Tier 2 (light ops): Helium low/medium → Codex latest live (currently gpt-6-luna) low/medium → Claude sonnet low/medium → Carbon low/medium.
+- Tier 3 (execution, fixes): Helium medium/high → Codex latest live (currently gpt-6-luna) medium/high → Claude sonnet medium/high → Carbon medium/high.
+- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex latest live (currently gpt-6-luna) high → Carbon high.
+- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex latest live (currently gpt-6-luna) xhigh.
+- Latest-in-Family rule: always use the latest live version per family (`neonskill routing check` or `orca agent models --agent <id>`); never invoke superseded older versions (e.g. claude-opus-4-6, claude-opus-5-5, gpt-5.6-*, gemini-4-hydrogen).
 - Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
-- For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Codex or Claude when Antigravity quota is exhausted.
+- For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Claude (`opus`/`sonnet`/`fable`/`haiku`) or Codex when Antigravity quota is exhausted.
 ```
 
 | Gặp tình huống gì? | Gọi ngay | Model & Thinking khuyến nghị |
@@ -119,6 +120,7 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v3.1.0`**: Bổ sung **Dynamic Latest-in-Family Model Routing & Stale-Model Guard** (`lib/routing.mjs`, `lib/runner.mjs`, `bin/cli.mjs`): (1) `parseVersionTuple` (bóc hậu tố ngày `-YYYYMMDD` để bản cũ như `4-5-20251001` không vượt `5-5`), `detectModelFamily`, `discoverLiveModels`, `resolveLatestInFamily`, `auditModelStaleness`, và `buildLiveRoutingReport`; (2) lệnh CLI **`neonskill routing check [--json]`** kiểm tra live model qua `orca agent models --agent <id> --json` (fallback tĩnh an toàn khi offline); (3) runner tự probe live catalog khi `start`/`resume` để luôn chọn bản mới nhất trong họ (chặn `claude-opus-4-6`/`5-5`, `gpt-5.6-*`, `gemini-4-hydrogen`); (4) chuyển toàn bộ bảng routing, `SKILL.md` và `@verifier` sang alias-first (`opus`/`sonnet`/`fable`/`haiku`, Codex live mới nhất, `gemini-helium`/`gemini-4-neon`).
 - **`v3.0.1`**: Bổ sung định dạng bài học **3 phần có bằng chứng** (`<cue> → <lesson> (evidence: <file:line or check>)`) ở `neon-review`/`@verifier`/`neon-ship` kèm warning không chặn trong `lib/spec-parser.mjs`, quy tắc **One-In, One-Out** ở `neon-init`, và **Subagent I/O Ratio** ở `neon-plan`/`neon-teamwork`.
 - **`v3.0.0`**: Bổ sung **lớp kiểm chứng tất định (`lib/` + CLI)** không runtime dependency (Node.js `>= 18`): (1) **`neonskill gate spec|diff|ship|install-hooks`** (kiểm tra ngưỡng `SPEC.md` `25/40 KB`, `DECISIONS.md` `15/20 KB`, `docs/LESSONS.md` `4 KB / 25 dòng`, `Grill Status:`, `Files Touched` allowlist + nhãn `Delete`, secret scan chỉ in `type + file:line`, chạy lint/test **foreground** và ghi receipt `.neonskill/last-gate-diff.json`, `gate ship` mặc định chỉ verify + in Draft PR body — chỉ push/tạo PR khi truyền `--execute`, `install-hooks` cài `pre-push` an toàn kèm backup `.pre-neonskill.bak` khi `--force`); (2) **`neonskill run start|resume|status`** (hybrid dual-driver `--driver direct|orca`, state machine có thể resume `.neonskill/runs/<run-id>.json`, ID lỗi bền vững `F1..Fn` + triage `Fix now / Follow-up / Not a problem`, giới hạn `maxRounds` mặc định `3` và circuit breaker 2-strike); (3) **Soft Cross-Model Review** (ưu tiên khác provider/model; fallback sạch về provider hiện tại trong context mới, không hard-block khi thiếu provider thứ hai).
 - **`v2.17.1`**: Bổ sung **Default Skeptical Posture** (mặc định **`REJECT / NEEDS WORK`** cho tới khi diff, test files và `<TEST_CMD>` độc lập chứng minh `PASS`; coi self-report *"0 issues / perfect / all green"* là cờ đỏ) và **UI Finish-Gate (`PASS` / `HOLD`, anti-AI-slop)** 6 tiêu chí (chỉ khi UI/frontend thay đổi) vào `neon-review` và `@verifier`.

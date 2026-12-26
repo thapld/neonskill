@@ -5,7 +5,7 @@ description: Fix severity 1-2 review findings using test-first discipline withou
 
 # Neon Review Fixer
 
-Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini Helium · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 or `/boost` only after two genuine failed attempts. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini Helium · MEDIUM/HIGH**. On quota exhaustion, use latest live Codex → Claude `sonnet` → Carbon (`gemini-4-carbon`), all at medium/high. Never use `flash_lite`. Escalate to Tier 5 or `/boost` only after two genuine failed attempts. Tier 5 options include Neon · xhigh, Claude `fable`/`opus` · xhigh, or latest live Codex · xhigh. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` latest-in-family routing.
 
 1. **Scope**:
    - **Smart Read (`AGENTS.md` / `NEON.md` & `DECISIONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries; hard cap is `20 KB` — never touch unrelated archive files in `neon-fix` unless requested).

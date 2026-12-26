@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.0.1 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.1.0 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -24,28 +24,29 @@
 
 | Tier | Vai trò | Antigravity | Codex | Claude |
 | --- | --- | --- | --- | --- |
-| 1 | Scout, UI click-through | Helium low | GPT-6-Luna low/medium | Haiku low/medium |
-| 2 | Init, cleanup, ship, merge, handoff | Helium low/medium | GPT-6.2-Sol low hoặc GPT-6-Luna medium | Sonnet low/medium |
-| 3 | Slice, fix, workers | Helium medium/high | GPT-6.2-Sol hoặc Terra cho UI, medium/high | Sonnet medium/high hoặc Opus medium cho slice khó |
-| 4 | Plan, coordinator, review, verifier, eval | Neon high | GPT-6.2-Sol hoặc Astra high | Opus high |
-| 5 | Bug kẹt sau 2 lần, audit chốt rủi ro cao | Neon xhigh | GPT-6.2-Sol hoặc Astra xhigh | Fable high/xhigh hoặc Opus xhigh |
+| 1 | Scout, UI click-through | Helium low | Codex live mới nhất (hiện `gpt-6-luna`) low/medium | `haiku` low/medium |
+| 2 | Init, cleanup, ship, merge, handoff | Helium low/medium | Codex live mới nhất (hiện `gpt-6-luna`) low/medium | `sonnet` low/medium |
+| 3 | Slice, fix, workers | Helium medium/high | Codex live mới nhất (hiện `gpt-6-luna`) medium/high | `sonnet` medium/high hoặc `opus` medium cho slice khó |
+| 4 | Plan, coordinator, review, verifier, eval | Neon high | Codex live mới nhất (hiện `gpt-6-luna`) high | `opus` high |
+| 5 | Bug kẹt sau 2 lần, audit chốt rủi ro cao | Neon xhigh | Codex live mới nhất (hiện `gpt-6-luna`) xhigh | `fable` high/xhigh hoặc `opus` xhigh |
 
 ### 1.2 Cấu hình `Allowed Models` và fallback
 
-Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc `ORCA agent installed --json` và `ORCA agent models --agent <id>` trên Orca, rồi lọc theo `Allowed Models` của repo. Giữ cấu hình tĩnh để bảo toàn prompt caching. Dừng nếu không còn lựa chọn hợp lệ. Cấm `flash_lite` cho code, test và review.
+Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing check`** (`ORCA agent installed --json` + `ORCA agent models --agent <id>`) trên Orca, rồi lọc theo `Allowed Models` của repo. Giữ cấu hình tĩnh để bảo toàn prompt caching. Dừng nếu không còn lựa chọn hợp lệ. Cấm `flash_lite` cho code, test và review.
 
 ```markdown
 ## Allowed Models
-- Tier 1 (Scout, UI): Helium low → Codex gpt-6-luna low/medium → Claude haiku low/medium → Carbon low/medium.
-- Tier 2 (light ops): Helium low/medium → Codex gpt-6.2-sol low or gpt-6-luna medium → Claude sonnet low/medium → Carbon low/medium.
-- Tier 3 (execution, fixes): Helium medium/high → Codex gpt-6.2-sol medium/high → Claude sonnet medium/high → Carbon medium/high.
-- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex gpt-6.2-sol or gpt-6.2-astra high → Carbon high.
-- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex gpt-6.2-sol or gpt-6.2-astra xhigh.
+- Tier 1 (Scout, UI): Helium low → Codex latest live (currently gpt-6-luna) low/medium → Claude haiku low/medium → Carbon low/medium.
+- Tier 2 (light ops): Helium low/medium → Codex latest live (currently gpt-6-luna) low/medium → Claude sonnet low/medium → Carbon low/medium.
+- Tier 3 (execution, fixes): Helium medium/high → Codex latest live (currently gpt-6-luna) medium/high → Claude sonnet medium/high → Carbon medium/high.
+- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex latest live (currently gpt-6-luna) high → Carbon high.
+- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex latest live (currently gpt-6-luna) xhigh.
+- Latest-in-Family rule: always use the latest live version per family (`neonskill routing check` or `orca agent models --agent <id>`); never invoke superseded older versions (e.g. claude-opus-4-6, claude-opus-5-5, gpt-5.6-*, gemini-4-hydrogen).
 - Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
-- For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Codex or Claude when Antigravity quota is exhausted.
+- For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Claude (`opus`/`sonnet`/`fable`/`haiku`) or Codex when Antigravity quota is exhausted.
 ```
 
-> **Ghi chú `v2.16.0`:** **`gemini-helium`** (`Gemini Helium`, KHÔNG phải `gemini-4-helium`; efforts `low | medium | high | xhigh`) đã thay **`gemini-4-hydrogen`** làm model Gemini chính cho Tier 1–3. `gemini-4-hydrogen` vẫn có thể giữ làm optional legacy fallback phía sau `gemini-4-carbon`.
+> **Ghi chú `v3.1.0`:** **`gemini-helium`** (`Gemini Helium`, KHÔNG phải `gemini-4-helium`; efforts `low | medium | high | xhigh`) đã thay **`gemini-4-hydrogen`** làm model Gemini chính cho Tier 1–3. Khi chạy `neonskill routing check` hoặc `neonskill run`, `gemini-4-hydrogen` tự map sang `gemini-helium`, Claude ưu tiên alias `opus`/`sonnet`/`fable`/`haiku`, và các bản cũ trong cùng họ không bao giờ được chọn khi có bản mới hơn live.
 
 ### 1.3 Các Artifact cốt lõi & Vòng đời
 

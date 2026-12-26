@@ -5,7 +5,7 @@ description: Filter temporary working files, finalize docs (README, 3-line CHANG
 
 # Neon Ship (Docs + Draft PR)
 
-Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules. Tier 2 uses **Gemini Helium · LOW/MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low or `gpt-6-luna` · medium) → Claude Sonnet · low/medium → Carbon · low/medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Deliver a verified diff following `AGENTS.md` (or `NEON.md`) rules. Tier 2 uses **Gemini Helium · LOW/MEDIUM**. On quota exhaustion, use latest live Codex → Claude `sonnet` · low/medium → Carbon (`gemini-4-carbon`) · low/medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` latest-in-family routing.
 
 1. **Pre-flight & clean staging**:
    - Inspect `git status --untracked-files=all` and `git diff <base>...HEAD`.

@@ -487,11 +487,69 @@ test("F18: sub-subcommands support --help and -h exiting 0", () => {
       ["run", "start", "--help"],
       ["run", "resume", "-h"],
       ["run", "status", "--help"],
+      ["routing", "--help"],
+      ["routing", "check", "--help"],
     ];
     for (const args of cases) {
       const res = runCli(args, env);
       assert.equal(res.status, 0, `${args.join(" ")} failed: ${res.stderr}`);
       assert.match(res.stdout, /Usage:/i, `${args.join(" ")} missing Usage`);
     }
+  });
+});
+
+test("v3.1.0 CLI: routing check --json parses live ORCA_CLI_COMMAND envelopes and falls back gracefully when offline", () => {
+  withTempSandbox(({ tmpRoot, env }) => {
+    const fakeOrca = path.join(tmpRoot, "fake-orca.mjs");
+    fs.writeFileSync(
+      fakeOrca,
+      `#!/usr/bin/env node
+const idx = process.argv.indexOf("--agent");
+const agent = idx >= 0 ? process.argv[idx + 1] : "";
+const catalogs = {
+  antigravity: [
+    { id: "gemini-4-neon", isDefault: true },
+    { id: "gemini-4-carbon", isDefault: false },
+    { id: "gemini-helium", isDefault: false },
+    { id: "gemini-4-hydrogen", isDefault: false },
+  ],
+  claude: [
+    { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+    { id: "claude-opus-4-6", resolvedModel: "claude-opus-4-6", isDefault: false },
+    { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+    { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+    { id: "opus", resolvedModel: "claude-opus-5-6", isDefault: false },
+  ],
+  codex: [
+    { id: "gpt-6-luna", isDefault: true },
+    { id: "gpt-5.6-luna", isDefault: false },
+  ],
+};
+console.log(JSON.stringify({ id: "t1", ok: true, result: { agent, models: catalogs[agent] || [] } }, null, 2));
+`,
+      { encoding: "utf8", mode: 0o755 }
+    );
+
+    const liveRes = runCli(["routing", "check", "--json"], {
+      ...env,
+      ORCA_CLI_COMMAND: fakeOrca,
+    });
+    assert.equal(liveRes.status, 0, liveRes.stderr);
+    const liveReport = JSON.parse(liveRes.stdout);
+    assert.deepEqual(liveReport.unavailableProviders, []);
+    assert.equal(liveReport.tiers[4].byProvider.claude[0].model, "claude-opus-5-6");
+    assert.equal(liveReport.tiers[3].byProvider.codex[0].model, "gpt-6-luna");
+    assert.equal(liveReport.tiers[1].byProvider.antigravity[0].model, "gemini-helium");
+
+    const offlineRes = runCli(["routing", "check", "--json"], {
+      ...env,
+      ORCA_CLI_COMMAND: path.join(tmpRoot, "does-not-exist-orca"),
+    });
+    assert.equal(offlineRes.status, 0, offlineRes.stderr);
+    const offlineReport = JSON.parse(offlineRes.stdout);
+    assert.deepEqual(offlineReport.unavailableProviders, ["antigravity", "claude", "codex"]);
+    assert.equal(offlineReport.tiers[4].byProvider.claude[0].source, "static-default");
+    assert.equal(offlineReport.tiers[4].byProvider.claude[0].model, "claude-opus-5-6");
   });
 });

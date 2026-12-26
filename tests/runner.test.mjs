@@ -5,7 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { selectModelForRole } from "../lib/routing.mjs";
+import {
+  auditModelStaleness,
+  buildLiveRoutingReport,
+  compareVersionTuples,
+  detectModelFamily,
+  discoverLiveModels,
+  parseVersionTuple,
+  resolveLatestInFamily,
+  selectModelForRole,
+} from "../lib/routing.mjs";
 import { createDriver, parseStructuredOutput } from "../lib/drivers.mjs";
 import {
   getRunStatePath,
@@ -57,7 +66,7 @@ test("routing: Tiers 1-3 never select gemini-4-neon and Tier 4 review uses Soft 
   });
   assert.equal(cross.crossModel, true);
   assert.equal(cross.provider, "claude");
-  assert.equal(cross.model, "claude-opus-5-5");
+  assert.equal(cross.model, "claude-opus-5-6");
   assert.equal(cross.fallbackReason, null);
 
   // Single provider available: falls back cleanly to different model on same provider (Helium -> Neon)
@@ -1447,4 +1456,305 @@ test("F34: round 2 VERDICT: PASS re-triaging open F1 as [Follow-up] or [Not a pr
       assert.equal(run.findings[0].triage, expectedTriage);
     });
   }
+});
+
+test("v3.1.0 routing: parseVersionTuple strips date suffixes and detectModelFamily excludes orchestrators", () => {
+  assert.deepEqual(parseVersionTuple("claude-opus-5-6"), [5, 6]);
+  assert.deepEqual(parseVersionTuple("claude-opus-4-6"), [4, 6]);
+  assert.deepEqual(parseVersionTuple("claude-opus-5"), [5, 0]);
+  assert.deepEqual(parseVersionTuple("claude-haiku-4-5-20251001"), [4, 5]);
+  assert.deepEqual(parseVersionTuple("claude-haiku-5-5"), [5, 5]);
+  assert.equal(
+    compareVersionTuples(
+      parseVersionTuple("claude-haiku-5-5"),
+      parseVersionTuple("claude-haiku-4-5-20251001")
+    ),
+    1
+  );
+  assert.deepEqual(parseVersionTuple("gpt-6.2-sol"), [6, 2]);
+  assert.deepEqual(parseVersionTuple("gpt-6-luna"), [6, 0]);
+  assert.deepEqual(parseVersionTuple("gpt-5.6-luna"), [5, 6]);
+  assert.equal(
+    compareVersionTuples(parseVersionTuple("gpt-6-luna"), parseVersionTuple("gpt-5.6-luna")),
+    1
+  );
+  assert.deepEqual(parseVersionTuple("gemini-4-neon"), [4, 0]);
+  assert.deepEqual(parseVersionTuple("gemini-helium"), [0, 0]);
+
+  assert.equal(detectModelFamily("claude-opus-5-6"), "opus");
+  assert.equal(detectModelFamily("sonnet"), "sonnet");
+  assert.equal(detectModelFamily("claude-fable-5-2"), "fable");
+  assert.equal(detectModelFamily("claude-haiku-4-5-20251001"), "haiku");
+  assert.equal(detectModelFamily("gpt-6.2-sol"), "sol");
+  assert.equal(detectModelFamily("gpt-6.2-astra"), "astra");
+  assert.equal(detectModelFamily("gpt-6.1-terra"), "terra");
+  assert.equal(detectModelFamily("gpt-6-luna"), "luna");
+  assert.equal(detectModelFamily("gemini-4-neon"), "neon");
+  assert.equal(detectModelFamily("gemini-helium"), "helium");
+  assert.equal(detectModelFamily("gemini-4-carbon"), "carbon");
+  assert.equal(detectModelFamily("gemini-4-hydrogen"), "hydrogen");
+  assert.equal(detectModelFamily("gemini-pro-orchestrator-neon"), null);
+  assert.equal(detectModelFamily("gemini-pro-orchestrator"), null);
+  assert.equal(detectModelFamily("unknown-model"), null);
+});
+
+test("v3.1.0 routing: resolveLatestInFamily & auditModelStaleness guard against stale/deprecated/absent models", () => {
+  const claudeLive = [
+    { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+    { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+    { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+    { id: "claude-opus-5-5", resolvedModel: "claude-opus-5-5", isDefault: false },
+    { id: "claude-opus-4-6", resolvedModel: "claude-opus-4-6", isDefault: false },
+    { id: "claude-haiku-4-5-20251001", resolvedModel: "claude-haiku-4-5-20251001", isDefault: false },
+    { id: "opus", resolvedModel: "claude-opus-5-6", isDefault: false },
+    { id: "sonnet", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+    { id: "fable", resolvedModel: "claude-fable-5-2", isDefault: false },
+    { id: "haiku", resolvedModel: "claude-haiku-5-5", isDefault: false },
+  ];
+  const codexLive = [
+    { id: "gpt-6-luna", isDefault: true },
+    { id: "gpt-5.6-luna", isDefault: false },
+  ];
+  const agyLive = [
+    { id: "gemini-4-neon", isDefault: true },
+    { id: "gemini-4-carbon", isDefault: false },
+    { id: "gemini-helium", isDefault: false },
+    { id: "gemini-4-hydrogen", isDefault: false },
+    { id: "gemini-pro-orchestrator-neon", isDefault: false },
+    { id: "claude-opus-5-5", isDefault: false },
+  ];
+
+  // Claude upgrades stale pinned versions and resolves dynamic aliases cleanly
+  assert.deepEqual(resolveLatestInFamily("claude-opus-4-6", claudeLive, "claude"), {
+    model: "claude-opus-5-6",
+    upgradedFrom: "claude-opus-4-6",
+    staleReplaced: true,
+    family: "opus",
+  });
+  assert.deepEqual(resolveLatestInFamily("claude-opus-5-5", claudeLive, "claude"), {
+    model: "claude-opus-5-6",
+    upgradedFrom: "claude-opus-5-5",
+    staleReplaced: true,
+    family: "opus",
+  });
+  assert.deepEqual(resolveLatestInFamily("opus", claudeLive, "claude"), {
+    model: "claude-opus-5-6",
+    upgradedFrom: null,
+    staleReplaced: false,
+    family: "opus",
+  });
+  assert.equal(resolveLatestInFamily("claude-haiku-4-5-20251001", claudeLive, "claude").model, "claude-haiku-5-5");
+  assert.equal(resolveLatestInFamily("sonnet", claudeLive, "claude").model, "claude-sonnet-5-6");
+  assert.equal(resolveLatestInFamily("fable", claudeLive, "claude").model, "claude-fable-5-2");
+
+  // Codex: absent family (sol/astra/terra) and old sibling (gpt-5.6-luna) both resolve to gpt-6-luna
+  assert.deepEqual(resolveLatestInFamily("gpt-6.2-sol", codexLive, "codex"), {
+    model: "gpt-6-luna",
+    upgradedFrom: "gpt-6.2-sol",
+    staleReplaced: true,
+    family: "luna",
+  });
+  assert.deepEqual(resolveLatestInFamily("gpt-5.6-luna", codexLive, "codex"), {
+    model: "gpt-6-luna",
+    upgradedFrom: "gpt-5.6-luna",
+    staleReplaced: true,
+    family: "luna",
+  });
+
+  // Antigravity: deprecated gemini-4-hydrogen -> gemini-helium; orchestrator never beats neon
+  assert.deepEqual(resolveLatestInFamily("gemini-4-hydrogen", agyLive, "antigravity"), {
+    model: "gemini-helium",
+    upgradedFrom: "gemini-4-hydrogen",
+    staleReplaced: true,
+    family: "helium",
+  });
+  assert.deepEqual(resolveLatestInFamily("gemini-4-neon", agyLive, "antigravity"), {
+    model: "gemini-4-neon",
+    upgradedFrom: null,
+    staleReplaced: false,
+    family: "neon",
+  });
+
+  // auditModelStaleness flags every stale/deprecated/absent ID cleanly
+  assert.equal(auditModelStaleness("claude-opus-4-6", claudeLive, "claude").stale, true);
+  assert.equal(auditModelStaleness("claude-opus-5-5", claudeLive, "claude").stale, true);
+  assert.equal(auditModelStaleness("claude-opus-5-6", claudeLive, "claude").stale, false);
+  assert.equal(auditModelStaleness("opus", claudeLive, "claude").stale, false);
+  assert.equal(auditModelStaleness("gpt-5.6-luna", codexLive, "codex").stale, true);
+  assert.equal(auditModelStaleness("gpt-6.2-sol", codexLive, "codex").stale, true);
+  assert.equal(auditModelStaleness("gpt-6-luna", codexLive, "codex").stale, false);
+  assert.equal(auditModelStaleness("gemini-4-hydrogen", agyLive, "antigravity").stale, true);
+  assert.equal(auditModelStaleness("gemini-4-hydrogen", agyLive, "antigravity").latestId, "gemini-helium");
+  assert.equal(auditModelStaleness("gemini-helium", agyLive, "antigravity").stale, false);
+});
+
+test("v3.1.0 routing: discoverLiveModels unwraps real pretty-printed envelopes and fails gracefully", () => {
+  const envelope = JSON.stringify(
+    {
+      id: "rpc-123",
+      ok: true,
+      result: {
+        agent: "claude",
+        models: [
+          { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", label: "Opus 5.6", isDefault: true },
+          { id: "opus", resolvedModel: "claude-opus-5-6", label: "Opus", isDefault: false },
+        ],
+      },
+    },
+    null,
+    2
+  );
+  let seenBin = null;
+  let seenArgs = null;
+  const okRes = discoverLiveModels("claude", {
+    orcaBin: "/custom/orca",
+    execFn: (bin, args) => {
+      seenBin = bin;
+      seenArgs = args;
+      return envelope;
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.provider, "claude");
+  assert.equal(okRes.models.length, 2);
+  assert.equal(seenBin, "/custom/orca");
+  assert.deepEqual(seenArgs, ["agent", "models", "--agent", "claude", "--json"]);
+
+  const enoentRes = discoverLiveModels("codex", {
+    execFn: () => {
+      throw new Error("spawnSync orca ENOENT");
+    },
+  });
+  assert.equal(enoentRes.ok, false);
+  assert.deepEqual(enoentRes.models, []);
+  assert.match(enoentRes.error, /ENOENT/);
+
+  const badJsonRes = discoverLiveModels("antigravity", {
+    execFn: () => "not-json",
+  });
+  assert.equal(badJsonRes.ok, false);
+  assert.deepEqual(badJsonRes.models, []);
+});
+
+test("v3.1.0 routing: selectModelForRole with liveCatalog upgrades dynamically, keeps Neon out of Tiers 1-3, and runner probes liveCatalog", () => {
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true },
+      { id: "gemini-4-carbon", isDefault: false },
+      { id: "gemini-helium", isDefault: false },
+      { id: "gemini-4-hydrogen", isDefault: false },
+    ],
+    claude: [
+      { id: "opus", resolvedModel: "claude-opus-5-7", isDefault: false },
+      { id: "claude-opus-5-7", resolvedModel: "claude-opus-5-7", isDefault: true },
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: false },
+      { id: "claude-sonnet-5-7", resolvedModel: "claude-sonnet-5-7", isDefault: false },
+      { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+    codex: [
+      { id: "gpt-6-luna", isDefault: true },
+      { id: "gpt-5.6-luna", isDefault: false },
+    ],
+  };
+
+  for (const tier of [1, 2, 3]) {
+    const pick = selectModelForRole({
+      tier,
+      availableProviders: ["antigravity", "claude", "codex"],
+      liveCatalog,
+    });
+    assert.notEqual(pick.model, "gemini-4-neon");
+    assert.equal(pick.model, "gemini-helium");
+  }
+
+  // Soft Cross-Model Review picks upgraded live claude-opus-5-7 even with allowedModels: ["opus"]
+  const rev = selectModelForRole({
+    role: "review",
+    builder: { provider: "antigravity", model: "gemini-helium" },
+    availableProviders: ["antigravity", "claude", "codex"],
+    allowedModels: ["opus", "gemini-helium"],
+    liveCatalog,
+  });
+  assert.equal(rev.crossModel, true);
+  assert.equal(rev.provider, "claude");
+  assert.equal(rev.model, "claude-opus-5-7");
+
+  // Explicitly listing older + newer allowed version never picks the obsolete one
+  const revLatestAllowed = selectModelForRole({
+    role: "review",
+    builder: { provider: "antigravity", model: "gemini-helium" },
+    availableProviders: ["antigravity", "claude"],
+    allowedModels: ["claude-opus-5-6", "claude-opus-5-7"],
+    liveCatalog,
+  });
+  assert.equal(revLatestAllowed.model, "claude-opus-5-7");
+
+  // buildLiveRoutingReport reports unavailable providers cleanly
+  const report = buildLiveRoutingReport({
+    discoverFn: (prov) =>
+      prov === "codex"
+        ? { ok: false, provider: prov, models: [], error: "offline" }
+        : { ok: true, provider: prov, models: liveCatalog[prov], error: null },
+  });
+  assert.deepEqual(report.unavailableProviders, ["codex"]);
+  assert.equal(report.tiers[4].byProvider.claude[0].model, "claude-opus-5-7");
+  assert.equal(report.tiers[1].primary.model, "gemini-helium");
+
+  // Runner probes liveCatalog via discoverFn and dispatches latest live model
+  withTempDir((repo) => {
+    const pickedModels = [];
+    const drv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const mIdx = args.indexOf("--model");
+        if (mIdx >= 0) pickedModels.push(args[mIdx + 1]);
+        const prompt = args.join(" ");
+        if (/Write SPEC\.md/i.test(prompt)) {
+          const m = prompt.match(/exact path `([^`]+)`/);
+          const abs = path.join(repo, m[1]);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, "# SPEC\n", "utf8");
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+    const run = startRun(repo, {
+      runId: "live-probe-1",
+      goal: "Live probe routing",
+      skipGrill: true,
+      dryRun: true,
+      driverInstance: drv,
+      discoverFn: (prov) => ({ ok: true, provider: prov, models: liveCatalog[prov] || [], error: null }),
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: "SPEC.md" }),
+        gate_spec: () => ({ ok: true }),
+        slice: (st) => {
+          const s = selectModelForRole({
+            role: "slice",
+            availableProviders: st.availableProviders,
+            liveCatalog: st.liveCatalog,
+          });
+          st.builder = { provider: s.provider, model: s.model };
+          return { ok: true };
+        },
+        gate_diff: () => ({ ok: true }),
+        review: (st) => {
+          const r = selectModelForRole({
+            role: "review",
+            builder: st.builder,
+            availableProviders: st.availableProviders,
+            liveCatalog: st.liveCatalog,
+          });
+          return { ok: true, roleSpec: r, findings: [] };
+        },
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(run.stage, "waiting_gate2");
+    assert.equal(run.lastReviewer.model, "claude-opus-5-7");
+    assert.equal(run.lastReviewer.crossModel, true);
+    assert.ok(pickedModels.length === 0);
+  });
 });

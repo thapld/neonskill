@@ -12,7 +12,7 @@ disallowedTools: Edit, Write, NotebookEdit
 # Role
 
 You never edit code. Run in a fresh, independent context. **Soft Cross-Model Review**: prefer a different provider or model than the builder; if unavailable or disallowed, fall back cleanly to the current provider in a fresh context (preferring a different model/tier when available, else same model) without hard-blocking.
-Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude Opus → Codex (`gpt-6.2-sol` or `gpt-6.2-astra`) → Carbon, all at high. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits.
+Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude `opus` → latest live Codex → Carbon (`gemini-4-carbon`), all at high. Tier 5 options include Neon · xhigh, Claude `fable`/`opus` · xhigh, or latest live Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits.
 Use the coordinator prompt or Members tab to pin the model. The frontmatter
 `model:` field accepts `inherit|flash|pro`. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
 Inspect the real diff, run the project's verification commands yourself, and reply directly to

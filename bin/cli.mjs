@@ -10,6 +10,7 @@ import {
   runGateShip,
   runGateSpec,
 } from "../lib/gate.mjs";
+import { buildLiveRoutingReport } from "../lib/routing.mjs";
 import { getRunStatus, resumeRun, startRun } from "../lib/runner.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,6 +34,7 @@ const SUBCOMMANDS = new Set([
   "trust-harness",
   "gate",
   "run",
+  "routing",
 ]);
 
 process.stdout.on("error", (err) => {
@@ -93,8 +95,11 @@ Orchestration Runner (v3.0.0):
   neonskill run resume [<run-id>] [--answers "<a|json>" | --answers-file <p>] [--approve-pr] [--execute] [--json]
   neonskill run status [<run-id>] [--json]
 
+Live Model Routing (v3.1.0):
+  neonskill routing check [--json]                  Probe live models across antigravity, claude & codex and resolve latest per tier
+
 Positional aliases:
-  install | update | check | uninstall | guide | cheatsheet | trust-harness | gate | run
+  install | update | check | uninstall | guide | cheatsheet | trust-harness | gate | run | routing
 `);
 }
 
@@ -997,6 +1002,81 @@ function handleRunCommand(args) {
   }
 }
 
+function printRoutingUsage(sub = null) {
+  if (sub === "check") {
+    console.log(`Usage:\n  neonskill routing check [--json]`);
+    return;
+  }
+  console.log(`Usage:\n  neonskill routing check [--json]`);
+}
+
+function formatProviderCell(entries) {
+  if (!entries || entries.length === 0) return "-";
+  return entries.map((e) => `${e.model} (${e.effort})`).join(", ");
+}
+
+function handleRoutingCommand(args) {
+  const sub = args[1];
+  if (!sub || sub === "-h" || sub === "--help") {
+    printRoutingUsage();
+    return;
+  }
+  if (args.slice(2).some((a) => a === "-h" || a === "--help")) {
+    printRoutingUsage(sub);
+    return;
+  }
+  if (sub !== "check") {
+    throw new Error(`Unknown routing subcommand "${sub}". Use: check.`);
+  }
+
+  let jsonOut = false;
+  for (let i = 2; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--json") {
+      jsonOut = true;
+    } else {
+      throw new Error(`Unknown routing option: ${arg}`);
+    }
+  }
+
+  const report = buildLiveRoutingReport();
+  if (jsonOut) {
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
+
+  console.log(`neonskill v${BUNDLED_VERSION} — Live Model Routing Check`);
+  console.log("");
+  console.log("Providers:");
+  for (const [prov, info] of Object.entries(report.providers)) {
+    if (info.ok) {
+      console.log(
+        `  ${prov.padEnd(12)} ok (${info.modelCount} models, default: ${info.defaultModel || "n/a"})`
+      );
+    } else {
+      console.log(`  ${prov.padEnd(12)} unavailable (static fallback: ${info.error})`);
+    }
+  }
+  console.log("");
+  console.log("Resolved Latest Models by Tier:");
+  console.log(
+    `  ${"Tier".padEnd(6)} ${"Primary".padEnd(28)} ${"Antigravity".padEnd(28)} ${"Claude".padEnd(28)} Codex`
+  );
+  for (const tier of [1, 2, 3, 4, 5]) {
+    const row = report.tiers[tier];
+    const primary = `${row.primary.provider}:${row.primary.model} (${row.primary.effort})`;
+    console.log(
+      `  ${`T${tier}`.padEnd(6)} ${primary.padEnd(28)} ${formatProviderCell(row.byProvider.antigravity).padEnd(28)} ${formatProviderCell(row.byProvider.claude).padEnd(28)} ${formatProviderCell(row.byProvider.codex)}`
+    );
+  }
+  if (report.unavailableProviders.length > 0) {
+    console.log("");
+    console.log(
+      `Note: Unavailable provider(s) fell back to static defaults: ${report.unavailableProviders.join(", ")}`
+    );
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === "gate") {
@@ -1005,6 +1085,10 @@ async function main() {
   }
   if (args[0] === "run") {
     handleRunCommand(args);
+    return;
+  }
+  if (args[0] === "routing") {
+    handleRoutingCommand(args);
     return;
   }
   let action = "install";

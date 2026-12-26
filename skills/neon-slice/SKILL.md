@@ -5,7 +5,7 @@ description: Execute one slice or phase from SPEC.md in the current worktree wit
 
 # Neon Slice Executor
 
-Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini Helium · MEDIUM/HIGH**. On quota exhaustion, use Codex (`gpt-6.2-sol`) → Claude Sonnet → Carbon, all at medium/high. Never use `flash_lite`. Escalate to Tier 5 only after two genuine failed attempts. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Gemini Helium · MEDIUM/HIGH**. On quota exhaustion, use latest live Codex → Claude `sonnet` → Carbon (`gemini-4-carbon`), all at medium/high. Never use `flash_lite`. Escalate to Tier 5 only after two genuine failed attempts. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` latest-in-family routing.
 
 1. **Resolve `<SPEC_PATH>` & establish the thread brief**:
    - **Smart Read (`AGENTS.md` / `NEON.md` & `DECISIONS.md`)**: Read `AGENTS.md` (only read legacy `NEON.md` if `AGENTS.md` is missing or explicitly delegates to it — never load both redundantly). For `DECISIONS.md`: if `> 15 KB` or `> 60` lines, read ONLY the **last 60 lines** + targeted `rg`/`grep` for this feature/slice's keywords (never burn tokens re-reading stale historical entries; hard cap is `20 KB` — do not append beyond it without archiving).

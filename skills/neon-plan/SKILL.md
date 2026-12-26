@@ -5,7 +5,7 @@ description: Explore the repo, run an Adaptive Grill interview to lock design de
 
 # Neon Plan (`Grill` → `SPEC.md`)
 
-Plan before coding following `AGENTS.md` (or `NEON.md`) rules. Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude Opus → Codex (`gpt-6.2-sol` or `gpt-6.2-astra`) → Carbon, all at high. Tier 5 options include Neon · xhigh, Claude Fable/Opus · xhigh, or Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Plan before coding following `AGENTS.md` (or `NEON.md`) rules. Tier 4 uses **Gemini 4 Neon · HIGH**, with quota fallback to Claude `opus` → latest live Codex → Carbon (`gemini-4-carbon`), all at high. Tier 5 options include Neon · xhigh, Claude `fable`/`opus` · xhigh, or latest live Codex · xhigh. Reserve Tier 5 for hard escalation or high-risk final audits. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` latest-in-family routing.
 
 1. **Check mode**:
    - If file-edit or terminal tools are unavailable, state `CHAT MODE` and deliver the plan in chat.

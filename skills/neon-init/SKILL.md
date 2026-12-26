@@ -5,7 +5,7 @@ description: Initialize a repository for the Gemini 4 Neon workflow by creating 
 
 # Neon Init (`AGENTS.md` + `DECISIONS.md`)
 
-Bootstrap a repo for the `neon-*` workflow. Tier 2 uses **Gemini Helium · MEDIUM**. On quota exhaustion, use Codex (`gpt-6.2-sol` · low/medium) → Claude Sonnet · medium → Carbon · medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` routing.
+Bootstrap a repo for the `neon-*` workflow. Tier 2 uses **Gemini Helium · MEDIUM**. On quota exhaustion, use latest live Codex → Claude `sonnet` · medium → Carbon (`gemini-4-carbon`) · medium. Never route Tier 2 to Neon. See `neon-teamwork` (`references/model-routing.md`) for `available ∩ allowed` latest-in-family routing.
 
 1. **Inspect repo first**:
    - Check existing `AGENTS.md`, `GEMINI.md`, `NEON.md`, `DECISIONS.md`, `.gitignore`, stack files, and test/lint/typecheck scripts.
