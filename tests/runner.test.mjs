@@ -21,6 +21,7 @@ import {
   getRunStatus,
   loadRunState,
   resumeRun,
+  saveRunState,
   startRun,
   validateRunId,
 } from "../lib/runner.mjs";
@@ -1757,4 +1758,457 @@ test("v3.1.0 routing: selectModelForRole with liveCatalog upgrades dynamically, 
     assert.equal(run.lastReviewer.crossModel, true);
     assert.ok(pickedModels.length === 0);
   });
+});
+
+test("F1: allowedModels family alias never authorizes provider default when requested family is absent", () => {
+  // sol absent on codex (only luna live) -> must throw
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 4,
+        availableProviders: ["codex"],
+        allowedModels: ["sol"],
+        liveCatalog: {
+          codex: [
+            { id: "gpt-6-luna", isDefault: true },
+            { id: "gpt-5.6-luna", isDefault: false },
+          ],
+        },
+      }),
+    /available ∩ allowed is empty/
+  );
+
+  // haiku absent on claude at tier 4 -> must throw (never authorize claude-opus-5-6)
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 4,
+        availableProviders: ["claude"],
+        allowedModels: ["haiku"],
+        liveCatalog: {
+          claude: [
+            { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+            { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+          ],
+        },
+      }),
+    /available ∩ allowed is empty/
+  );
+
+  // helium absent on antigravity -> must throw (never authorize gemini-4-neon)
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 4,
+        availableProviders: ["antigravity"],
+        allowedModels: ["helium"],
+        liveCatalog: {
+          antigravity: [
+            { id: "gemini-4-neon", isDefault: true },
+            { id: "gemini-4-carbon", isDefault: false },
+          ],
+        },
+      }),
+    /available ∩ allowed is empty/
+  );
+
+  // Explicit deprecation hydrogen -> helium is allowed when helium IS live
+  const hydrogenUpgraded = selectModelForRole({
+    tier: 1,
+    availableProviders: ["antigravity"],
+    allowedModels: ["hydrogen"],
+    liveCatalog: {
+      antigravity: [
+        { id: "gemini-4-neon", isDefault: true },
+        { id: "gemini-helium", isDefault: false },
+      ],
+    },
+  });
+  assert.equal(hydrogenUpgraded.model, "gemini-helium");
+
+  // hydrogen without helium live must NOT authorize gemini-4-neon
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 4,
+        availableProviders: ["antigravity"],
+        allowedModels: ["hydrogen"],
+        liveCatalog: {
+          antigravity: [{ id: "gemini-4-neon", isDefault: true }],
+        },
+      }),
+    /available ∩ allowed is empty/
+  );
+});
+
+test("F2: family-based Neon ban prevents gemini-5-neon on Tiers 1-3", () => {
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-5-neon", isDefault: true },
+      { id: "gemini-4-carbon", isDefault: false },
+    ],
+  };
+
+  for (const tier of [1, 2, 3]) {
+    const agyOnly = selectModelForRole({
+      tier,
+      availableProviders: ["antigravity"],
+      liveCatalog,
+    });
+    assert.equal(agyOnly.model, "gemini-4-carbon", `tier ${tier} antigravity-only must pick carbon`);
+    assert.notEqual(detectModelFamily(agyOnly.model), "neon");
+
+    const multi = selectModelForRole({
+      tier,
+      availableProviders: ["antigravity", "claude", "codex"],
+      liveCatalog,
+    });
+    assert.notEqual(detectModelFamily(multi.model), "neon", `tier ${tier} multi-provider must never pick neon`);
+  }
+
+  // buildLiveRoutingReport also excludes gemini-5-neon on Tiers 1-3
+  const report = buildLiveRoutingReport({
+    providers: ["antigravity"],
+    discoverFn: () => ({ ok: true, provider: "antigravity", models: liveCatalog.antigravity, error: null }),
+  });
+  for (const tier of [1, 2, 3]) {
+    const agyList = report.tiers[tier].byProvider.antigravity || [];
+    assert.ok(
+      agyList.every((c) => detectModelFamily(c.model) !== "neon"),
+      `report tier ${tier} must exclude gemini-5-neon`
+    );
+    assert.notEqual(detectModelFamily(report.tiers[tier].primary.model), "neon");
+  }
+  assert.equal(report.tiers[4].primary.model, "gemini-5-neon");
+});
+
+test("F3 & F6: real startRun + resumeRun re-probes live models per-provider and passes live --model to driver", () => {
+  withTempDir((repo) => {
+    const git = (args) => {
+      const res = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+      assert.equal(res.status, 0, `git ${args.join(" ")} failed: ${res.stderr}`);
+      return res;
+    };
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# F3/F6\n", "utf8");
+    git(["add", "README.md"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "feat/f3-f6-live-wiring"]);
+
+    const captured = [];
+    const drv = createDriver("direct", {
+      exec: (cmd, args) => {
+        const mIdx = args.indexOf("--model");
+        const model = mIdx >= 0 ? args[mIdx + 1] : null;
+        const prompt = args.join(" ");
+        captured.push({ cmd, model, prompt });
+
+        if (/GRILL_QUESTIONS/i.test(prompt)) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              result: 'GRILL_QUESTIONS\n```json\n[{"question":"Ship live routing?","options":["Yes","No"]}]\n```',
+            }),
+            stderr: "",
+          };
+        }
+        if (/Write SPEC\.md/i.test(prompt)) {
+          const m = prompt.match(/exact path `([^`]+)`/);
+          const abs = path.join(repo, m[1]);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(
+            abs,
+            "# SPEC\n\n**Grill Status:** Completed (1 question)\n\n## Goal\nF3/F6.\n\n## Files Touched\n- `src/live.mjs` — Create\n\n## Test Plan\nRun node.\n",
+            "utf8"
+          );
+        } else if (/Execute slice/i.test(prompt)) {
+          fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+          fs.writeFileSync(path.join(repo, "src", "live.mjs"), "export const live = true;\n", "utf8");
+        } else if (/Run neon-review/i.test(prompt)) {
+          fs.writeFileSync(
+            path.join(repo, "REVIEW.md"),
+            "VERDICT: PASS\n\nNo open findings.\n",
+            "utf8"
+          );
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    const startState = startRun(repo, {
+      runId: "f3-f6-live-wiring",
+      goal: "Verify live --model wiring across start and resume",
+      driver: "direct",
+      driverInstance: drv,
+      availableProviders: ["claude"],
+      cliOverrides: {
+        baseBranch: "main",
+        testCmd: 'node -e "console.log(\'F3_F6_OK\')"',
+      },
+      discoverFn: (prov) => {
+        if (prov === "claude") {
+          return {
+            ok: true,
+            provider: prov,
+            models: [
+              { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+              { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+              { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+            ],
+            error: null,
+          };
+        }
+        if (prov === "codex") {
+          return {
+            ok: true,
+            provider: prov,
+            models: [{ id: "gpt-6-luna", isDefault: true }],
+            error: null,
+          };
+        }
+        return { ok: false, provider: prov, models: [], error: "offline" };
+      },
+    });
+
+    assert.equal(startState.stage, "waiting_gate1", `start haltReason=${startState.haltReason}`);
+    const planCall = captured.find((c) => /GRILL_QUESTIONS/i.test(c.prompt));
+    assert.ok(planCall, "expected real plan_grill driver call");
+    assert.equal(planCall.model, "claude-opus-5-6");
+
+    // Seed saved codex catalog explicitly to verify per-provider merge keeps saved codex when fresh probe fails
+    const persisted = loadRunState(repo, "f3-f6-live-wiring");
+    persisted.liveCatalog.codex = [{ id: "gpt-6-luna", resolvedModel: "gpt-6-luna", isDefault: true }];
+    saveRunState(repo, persisted);
+
+    const resumed = resumeRun(repo, "f3-f6-live-wiring", {
+      answers: { "Ship live routing?": "Yes" },
+      driver: "direct",
+      driverInstance: drv,
+      discoverFn: (prov) => {
+        if (prov === "claude") {
+          return {
+            ok: true,
+            provider: prov,
+            models: [
+              { id: "claude-opus-5-7", resolvedModel: "claude-opus-5-7", isDefault: true },
+              { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: false },
+              { id: "claude-sonnet-5-7", resolvedModel: "claude-sonnet-5-7", isDefault: false },
+              { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+            ],
+            error: null,
+          };
+        }
+        return { ok: false, provider: prov, models: [], error: "temporarily offline" };
+      },
+    });
+
+    assert.equal(resumed.stage, "waiting_gate2", `resume haltReason=${resumed.haltReason}`);
+    const specCall = captured.find((c) => /Write SPEC\.md/i.test(c.prompt));
+    const reviewCall = captured.find((c) => /Run neon-review/i.test(c.prompt));
+    assert.ok(specCall, "expected real spec_write driver call");
+    assert.ok(reviewCall, "expected real review driver call");
+    assert.equal(specCall.model, "claude-opus-5-7");
+    assert.equal(reviewCall.model, "claude-opus-5-7");
+    assert.equal(resumed.lastReviewer.model, "claude-opus-5-7");
+    // Per-provider merge retained codex entry when fresh codex probe failed
+    assert.deepEqual(
+      resumed.liveCatalog.codex.map((m) => m.id),
+      ["gpt-6-luna"]
+    );
+    assert.ok(resumed.liveCatalog.claude.some((m) => m.id === "claude-opus-5-7"));
+  });
+});
+
+test("F4: Codex preferred families pick gpt-6.3-sol at tier 4 when live and fall back to gpt-6-luna", () => {
+  const solCatalog = {
+    codex: [
+      { id: "gpt-6.3-sol", isDefault: true },
+      { id: "gpt-6-luna", isDefault: false },
+    ],
+  };
+  const solPick = selectModelForRole({
+    tier: 4,
+    availableProviders: ["codex"],
+    liveCatalog: solCatalog,
+  });
+  assert.equal(solPick.model, "gpt-6.3-sol");
+
+  const solAliasPick = selectModelForRole({
+    tier: 4,
+    availableProviders: ["codex"],
+    allowedModels: ["sol"],
+    liveCatalog: solCatalog,
+  });
+  assert.equal(solAliasPick.model, "gpt-6.3-sol");
+
+  const solExactPick = selectModelForRole({
+    tier: 4,
+    availableProviders: ["codex"],
+    allowedModels: ["gpt-6.3-sol"],
+    liveCatalog: solCatalog,
+  });
+  assert.equal(solExactPick.model, "gpt-6.3-sol");
+
+  // Explicit allowedModels: ["luna"] still works when sol is also live
+  const lunaAllowedPick = selectModelForRole({
+    tier: 4,
+    availableProviders: ["codex"],
+    allowedModels: ["luna"],
+    liveCatalog: solCatalog,
+  });
+  assert.equal(lunaAllowedPick.model, "gpt-6-luna");
+
+  // Today's live host (only luna) selects gpt-6-luna
+  const lunaOnlyCatalog = {
+    codex: [
+      { id: "gpt-6-luna", isDefault: true },
+      { id: "gpt-5.6-luna", isDefault: false },
+    ],
+  };
+  assert.equal(
+    selectModelForRole({ tier: 4, availableProviders: ["codex"], liveCatalog: lunaOnlyCatalog }).model,
+    "gpt-6-luna"
+  );
+  // Offline static default remains gpt-6-luna
+  assert.equal(
+    selectModelForRole({ tier: 4, availableProviders: ["codex"] }).model,
+    "gpt-6-luna"
+  );
+});
+
+test("F5: Antigravity Gemini requests never fall through to Antigravity-hosted Claude", () => {
+  const liveCatalog = {
+    antigravity: [{ id: "claude-opus-5-5", isDefault: true }],
+    claude: [{ id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true }],
+  };
+
+  const resolved = resolveLatestInFamily("gemini-4-neon", liveCatalog.antigravity, "antigravity");
+  assert.equal(resolved.model, null);
+  assert.equal(resolved.unavailable, true);
+
+  const pick = selectModelForRole({
+    tier: 4,
+    availableProviders: ["antigravity", "claude"],
+    liveCatalog,
+  });
+  assert.equal(pick.provider, "claude");
+  assert.equal(pick.model, "claude-opus-5-6");
+
+  // Antigravity-only with only claude-opus-5-5 cannot satisfy Gemini tiers
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 4,
+        availableProviders: ["antigravity"],
+        liveCatalog: { antigravity: [{ id: "claude-opus-5-5", isDefault: true }] },
+      }),
+    /available ∩ allowed is empty/
+  );
+});
+
+test("F7: parseVersionTuple strips [1m], @date, -YYYYMMDD, and Bedrock -v1:0 suffixes", () => {
+  assert.deepEqual(parseVersionTuple("claude-opus-5-6[1m]"), [5, 6]);
+  assert.deepEqual(parseVersionTuple("claude-opus-5-6@20260101"), [5, 6]);
+  assert.deepEqual(parseVersionTuple("claude-opus-5-20260101-v1:0"), [5, 0]);
+});
+
+test("F8: discoverLiveModels sets killSignal SIGKILL and formats object parsed.error cleanly", () => {
+  let seenOptions = null;
+  const resMsg = discoverLiveModels("claude", {
+    execFn: (_cmd, _args, options) => {
+      seenOptions = options;
+      return JSON.stringify({ ok: false, error: { message: "provider down" } });
+    },
+  });
+  assert.equal(seenOptions.killSignal, "SIGKILL");
+  assert.equal(resMsg.ok, false);
+  assert.equal(resMsg.error, "provider down");
+
+  const resObj = discoverLiveModels("codex", {
+    execFn: () => JSON.stringify({ ok: false, error: { code: "E_TIMEOUT" } }),
+  });
+  assert.equal(resObj.ok, false);
+  assert.equal(resObj.error, '{"code":"E_TIMEOUT"}');
+  assert.doesNotMatch(resObj.error, /\[object Object\]/);
+});
+
+test("F9: offline allowedModels supports family aliases without liveCatalog", () => {
+  assert.equal(
+    selectModelForRole({ tier: 4, availableProviders: ["antigravity"], allowedModels: ["neon"] }).model,
+    "gemini-4-neon"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 1, availableProviders: ["antigravity"], allowedModels: ["helium"] }).model,
+    "gemini-helium"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 1, availableProviders: ["antigravity"], allowedModels: ["carbon"] }).model,
+    "gemini-4-carbon"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 3, availableProviders: ["codex"], allowedModels: ["luna"] }).model,
+    "gpt-6-luna"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 4, availableProviders: ["claude"], allowedModels: ["opus"] }).model,
+    "claude-opus-5-6"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 3, availableProviders: ["claude"], allowedModels: ["sonnet"] }).model,
+    "claude-sonnet-5-6"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 5, availableProviders: ["claude"], allowedModels: ["fable"] }).model,
+    "claude-fable-5-2"
+  );
+  assert.equal(
+    selectModelForRole({ tier: 1, availableProviders: ["claude"], allowedModels: ["haiku"] }).model,
+    "claude-haiku-5-5"
+  );
+  // Offline builder-fallback matching proves sol, astra, terra aliases also work offline
+  assert.equal(
+    selectModelForRole({
+      role: "review",
+      tier: 4,
+      builder: { provider: "codex", model: "gpt-6.3-sol" },
+      availableProviders: ["codex"],
+      allowedModels: ["sol"],
+    }).model,
+    "gpt-6.3-sol"
+  );
+  assert.equal(
+    selectModelForRole({
+      role: "review",
+      tier: 4,
+      builder: { provider: "codex", model: "gpt-6.2-astra" },
+      availableProviders: ["codex"],
+      allowedModels: ["astra"],
+    }).model,
+    "gpt-6.2-astra"
+  );
+  assert.equal(
+    selectModelForRole({
+      role: "review",
+      tier: 3,
+      builder: { provider: "codex", model: "gpt-6.1-terra" },
+      availableProviders: ["codex"],
+      allowedModels: ["terra"],
+    }).model,
+    "gpt-6.1-terra"
+  );
+  // Absent offline family alias does not match unrelated models
+  assert.throws(
+    () => selectModelForRole({ tier: 4, availableProviders: ["codex"], allowedModels: ["sol"] }),
+    /available ∩ allowed is empty/
+  );
+  assert.throws(
+    () => selectModelForRole({ tier: 4, availableProviders: ["codex"], allowedModels: ["astra"] }),
+    /available ∩ allowed is empty/
+  );
+  assert.throws(
+    () => selectModelForRole({ tier: 3, availableProviders: ["codex"], allowedModels: ["terra"] }),
+    /available ∩ allowed is empty/
+  );
 });
