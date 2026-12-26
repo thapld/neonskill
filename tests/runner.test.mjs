@@ -2212,3 +2212,101 @@ test("F9: offline allowedModels supports family aliases without liveCatalog", ()
     /available ∩ allowed is empty/
   );
 });
+
+test("F10: normalizeAllowedSet fails closed on malformed provider-only entries like codex:", () => {
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 3,
+        availableProviders: ["codex", "antigravity", "claude"],
+        allowedModels: ["codex:"],
+      }),
+    /available ∩ allowed is empty/
+  );
+  assert.throws(
+    () =>
+      selectModelForRole({
+        tier: 4,
+        availableProviders: ["codex"],
+        allowedModels: ["codex:   ", "   "],
+      }),
+    /available ∩ allowed is empty/
+  );
+});
+
+test("F11 & F14a: stripModelSuffixes handles chained suffixes in detectModelFamily and parseVersionTuple", () => {
+  assert.equal(detectModelFamily("gemini-5-neon[1m]"), "neon");
+  assert.deepEqual(parseVersionTuple("gemini-5-neon[1m]"), [5, 0]);
+  assert.equal(detectModelFamily("gemini-5-neon@20260101"), "neon");
+  assert.deepEqual(parseVersionTuple("gemini-5-neon@20260101"), [5, 0]);
+  assert.equal(detectModelFamily("gemini-5-neon@latest"), "neon");
+  assert.deepEqual(parseVersionTuple("gemini-5-neon@latest"), [5, 0]);
+  assert.equal(detectModelFamily("claude-opus-5-6[1m]@20260101"), "opus");
+  assert.deepEqual(parseVersionTuple("claude-opus-5-6[1m]@20260101"), [5, 6]);
+  assert.equal(detectModelFamily("claude-opus-5-20260101-v1:0"), "opus");
+  assert.deepEqual(parseVersionTuple("claude-opus-5-20260101-v1:0"), [5, 0]);
+  assert.equal(detectModelFamily("orchestrator-neon@latest"), null);
+
+  // Tiers 1-3 must never select suffixed Neon models
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-5-neon[1m]", isDefault: true },
+      { id: "gemini-5-neon@20260101", isDefault: false },
+      { id: "gemini-5-neon@latest", isDefault: false },
+      { id: "gemini-4-carbon", isDefault: false },
+    ],
+  };
+  for (const tier of [1, 2, 3]) {
+    const choice = selectModelForRole({
+      tier,
+      availableProviders: ["antigravity"],
+      liveCatalog,
+    });
+    assert.equal(choice.model, "gemini-4-carbon", `tier ${tier} must not pick suffixed neon`);
+    assert.notEqual(detectModelFamily(choice.model), "neon");
+  }
+});
+
+test("F12: review builder fallback does not return hardcoded gemini-4-neon when no live Gemini exists", () => {
+  assert.throws(
+    () =>
+      selectModelForRole({
+        role: "review",
+        tier: 4,
+        builder: { provider: "antigravity", model: "gemini-4-neon" },
+        availableProviders: ["antigravity"],
+        liveCatalog: {
+          antigravity: [{ id: "claude-opus-5-5", isDefault: true }],
+        },
+      }),
+    /available ∩ allowed is empty/
+  );
+});
+
+test("F13: buildLiveRoutingReport returns structured error entry when a tier has 0 eligible models", () => {
+  const report = buildLiveRoutingReport({
+    providers: ["antigravity"],
+    liveCatalog: {
+      antigravity: [{ id: "claude-opus-5-5", isDefault: true }],
+    },
+  });
+  for (const tier of [1, 2, 3, 4, 5]) {
+    assert.equal(report.tiers[tier].primary, null);
+    assert.equal(typeof report.tiers[tier].error, "string");
+    assert.match(report.tiers[tier].error, /available ∩ allowed is empty/);
+  }
+});
+
+test("F14b: discoverLiveModels stringifies error when parsed.error.message is non-string", () => {
+  const res = discoverLiveModels("claude", {
+    execFn: () =>
+      JSON.stringify({
+        ok: false,
+        error: { message: { detail: "structured failure" }, code: "E_BAD" },
+      }),
+  });
+  assert.equal(res.ok, false);
+  assert.equal(typeof res.error, "string");
+  assert.equal(res.error, '{"message":{"detail":"structured failure"},"code":"E_BAD"}');
+  assert.doesNotMatch(res.error, /\[object Object\]/);
+});
