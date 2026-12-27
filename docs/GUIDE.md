@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.1.0 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.1.1 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  

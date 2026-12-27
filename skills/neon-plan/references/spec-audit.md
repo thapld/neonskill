@@ -16,6 +16,7 @@ Spawn **1 read-only fresh-context subagent** (never 2 separate goldfish auditors
 - **Zero planner history**: pass **no** planner conversation history, rationale, grilled Q&A transcripts, or prose summary of intent.
 - **Host-instruction boundary note**: harnesses such as Codex CLI or `agy` automatically load repository/global instruction files (`AGENTS.md`, `GEMINI.md`) into fresh subagents. This is acceptable because implementing workers receive the same baseline; the isolation boundary is **planner-conversation isolation**, not absolute zero-context.
 - **Runtime fallback**: if the host environment lacks a fresh-context subagent tool (for example, standalone Antigravity IDE chat without subagent spawning), skip the audit cleanly and report `Spec audit: NOT RUN (no fresh-context subagent)` at Step 6. **Never** run the audit inside the same planner thread and label it Fresh-Eyes.
+- **Cross-model auditor routing**: for large (`> 15 KB` / multi-slice) or high-risk (`auth`, `billing`, `migrations`, `concurrency`) specs authored by Gemini, **prefer `Claude Fable` (`--agent claude --model fable --effort high`, currently `claude-fable-5-2`)** as the Fresh-Eyes auditor (falling back to `Claude Opus` / latest Codex / same-provider fresh context under Soft Cross-Model Review).
 
 ## 3. Six Audit Checks (`No chitchat`)
 

@@ -1064,7 +1064,9 @@ function handleRoutingCommand(args) {
   );
   for (const tier of [1, 2, 3, 4, 5]) {
     const row = report.tiers[tier];
-    const primary = `${row.primary.provider}:${row.primary.model} (${row.primary.effort})`;
+    const primary = row.primary
+      ? `${row.primary.provider}:${row.primary.model} (${row.primary.effort})`
+      : row.error || "unavailable";
     console.log(
       `  ${`T${tier}`.padEnd(6)} ${primary.padEnd(28)} ${formatProviderCell(row.byProvider.antigravity).padEnd(28)} ${formatProviderCell(row.byProvider.claude).padEnd(28)} ${formatProviderCell(row.byProvider.codex)}`
     );

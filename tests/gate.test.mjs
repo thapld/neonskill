@@ -1373,3 +1373,34 @@ test("docs/LESSONS.md vague bullet emits non-breaking warning", () => {
     assert.match(lessonWarnings[0], /3-part evidence format/i);
   });
 });
+
+test("AGENTS.md <= 60 lines emits 0 AGENTS.md bloat warnings", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const concise = Array.from({ length: 40 }, (_, i) => `- Rule ${i + 1}`).join("\n") + "\n";
+    fs.writeFileSync(path.join(repo, "AGENTS.md"), concise, "utf8");
+    const res = validateSpec(repo, specRel);
+    assert.equal(res.ok, true, res.errors.join("\n"));
+    assert.equal(res.metrics.agentsLines, 40);
+    assert.ok(res.metrics.agentsBytes > 0);
+    assert.deepEqual(
+      res.warnings.filter((w) => /AGENTS\.md/i.test(w)),
+      []
+    );
+  });
+});
+
+test("AGENTS.md > 80 lines or > 8 KB still passes gate spec with non-breaking warning", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    const bloated = Array.from({ length: 85 }, (_, i) => `- Rule ${i + 1}`).join("\n") + "\n";
+    fs.writeFileSync(path.join(repo, "AGENTS.md"), bloated, "utf8");
+    const res = runGateSpec(repo, specRel);
+    assert.equal(res.ok, true, res.errors.join("\n"));
+    assert.equal(res.metrics.agentsLines, 85);
+    const agentsWarnings = res.warnings.filter((w) => /AGENTS\.md/i.test(w));
+    assert.equal(agentsWarnings.length, 1);
+    assert.match(agentsWarnings[0], /AGENTS\.md/);
+    assert.match(agentsWarnings[0], /60 lines/);
+  });
+});
