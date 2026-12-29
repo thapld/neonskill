@@ -1404,3 +1404,65 @@ test("AGENTS.md > 80 lines or > 8 KB still passes gate spec with non-breaking wa
     assert.match(agentsWarnings[0], /60 lines/);
   });
 });
+
+test("docs/LESSONS.md duplicate cues (case/whitespace/date/tag/arrow variants) emit non-breaking ratchet warning", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "docs", "LESSONS.md"),
+      [
+        "- [2026-12-24] Auth Retry -> add idempotency key (evidence: lib/auth.mjs:10)",
+        "* 2026-12-29:   auth   retry → reuse existing token (evidence: lib/auth.mjs:42)",
+        "1. [2026-12-29] [api]  AUTH RETRY -> check backoff (evidence: lib/auth.mjs:88)",
+        "- [2026-12-29] -> empty cue ignored (evidence: lib/gate.mjs:1)",
+        "- -> another empty cue ignored (evidence: lib/gate.mjs:2)",
+        "- 2026-12-29: -> date-only empty cue ignored (evidence: lib/gate.mjs:3)",
+      ].join("\n") + "\n",
+      "utf8"
+    );
+
+    const res = runGateSpec(repo, specRel);
+    assert.equal(res.ok, true, res.errors.join("\n"));
+    const dupWarnings = res.warnings.filter((w) => /repeated lesson cue/i.test(w));
+    assert.equal(dupWarnings.length, 2, `expected 2 duplicate warnings, got: ${JSON.stringify(res.warnings)}`);
+    for (const w of dupWarnings) {
+      assert.match(w, /"auth retry"/i);
+      assert.match(w, /2nd\+ hit/i);
+      assert.match(w, /graduate/i);
+      assert.match(w, /delete the prose line/i);
+    }
+
+    // Verify CLI gate spec still exits 0 with warning included in JSON output
+    const cli = spawnSync(
+      process.execPath,
+      [CLI_PATH, "gate", "spec", "--repo", repo, "--spec", specRel, "--json"],
+      { encoding: "utf8" }
+    );
+    assert.equal(cli.status, 0, cli.stderr);
+    const parsed = JSON.parse(cli.stdout);
+    assert.equal(parsed.ok, true);
+    assert.ok(parsed.warnings.some((w) => /repeated lesson cue/i.test(w)));
+  });
+});
+
+test("docs/LESSONS.md distinct cues produce zero duplicate-cue warnings", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-24-demo/SPEC.md", VALID_SPEC);
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "docs", "LESSONS.md"),
+      [
+        "- 2026-12-24: Auth Retry → add idempotency key (evidence: lib/auth.mjs:10)",
+        "- [2026-12-29] Cache Key -> include tenant id (evidence: lib/cache.mjs:22)",
+        "1. [2026-12-29] Migration Order → expand before contract (evidence: db/001.sql:1)",
+      ].join("\n") + "\n",
+      "utf8"
+    );
+
+    const res = runGateSpec(repo, specRel);
+    assert.equal(res.ok, true, res.errors.join("\n"));
+    const dupWarnings = res.warnings.filter((w) => /repeated lesson cue/i.test(w));
+    assert.deepEqual(dupWarnings, []);
+  });
+});

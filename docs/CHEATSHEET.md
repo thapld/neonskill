@@ -1,4 +1,4 @@
-# `neonskill` v3.1.1 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v3.1.2 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -76,7 +76,7 @@ Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from t
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```
-*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến. v2.16.1: **Sibling-Bug Sweep** — spot-check `rg`/`grep` module anh em tìm cùng defect pattern, báo `file:line`. v2.17.0 / v3.0.1: `docs/LESSONS.md` luôn allowlisted (`≤ 4 KB / 25 dòng`, quá hạn gắn Sev 3); `LESSON: <cue> → <lesson> (evidence: <file:line or check>)` cho `REJECT` cấu trúc/lặp lại có bằng chứng được `neon-ship` thu hoạch trước commit (thiếu `→`/evidence chỉ warn không chặn). v2.17.1: **Default Skeptical Posture** (`REJECT / NEEDS WORK` đến khi diff + test + `<TEST_CMD>` chứng minh `PASS`; *"0 issues / perfect"* là cờ đỏ) + **UI Finish-Gate (`PASS` / `HOLD`, anti-AI-slop 6 tiêu chí)** khi UI thay đổi.)*
+*(v2.11.1: audit test gây ảo giác an toàn — tautological assertions, mock nội bộ/private state, brittle DOM-shape UI → Severity 1–2. v2.13.0: file tracked bị xóa không có nhãn `Delete` trong `Files Touched` = Severity 2; nhãn `Create` là output dự kiến. v2.16.1: **Sibling-Bug Sweep** — spot-check `rg`/`grep` module anh em tìm cùng defect pattern, báo `file:line`. v2.17.0 / v3.0.1 / v3.1.2: `docs/LESSONS.md` luôn allowlisted (`≤ 4 KB / 25 dòng`, quá hạn gắn Sev 3); **Ratchet Graduation Rule** — **1st hit** phát `LESSON: <cue> -> <lesson> (evidence: ...)`, **2nd hit** (lặp rule trong `docs/LESSONS.md`/`AGENTS.md`) phát `RATCHET: <cue> -> <~1s check>; delete prose line` để `neon-fix`/`neon-ship` thay prose bằng check tự động; `neonskill gate spec` cảnh báo không chặn khi cue trùng hoặc thiếu `→`/evidence. v2.17.1: **Default Skeptical Posture** (`REJECT / NEEDS WORK` đến khi diff + test + `<TEST_CMD>` chứng minh `PASS`; *"0 issues / perfect"* là cờ đỏ) + **UI Finish-Gate (`PASS` / `HOLD`, anti-AI-slop 6 tiêu chí)** khi UI thay đổi.)*
 
 ### 8) Sửa lỗi, Brief Rewrite & `/boost` (`neon-fix`)
 ```text
