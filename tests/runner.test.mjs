@@ -8,13 +8,17 @@ import { fileURLToPath } from "node:url";
 import {
   auditModelStaleness,
   buildLiveRoutingReport,
+  clampEffortForModel,
   compareVersionTuples,
   detectModelFamily,
   discoverLiveModels,
+  isBannedOnTier1To3,
   parseVersionTuple,
+  resolveDesignCouncil,
   resolveLatestInFamily,
   selectModelForRole,
 } from "../lib/routing.mjs";
+import { parseCouncilCritique, parseOpenTradeOffs } from "../lib/review-parser.mjs";
 import { createDriver, parseStructuredOutput } from "../lib/drivers.mjs";
 import {
   getRunStatePath,
@@ -1841,32 +1845,44 @@ test("F1: allowedModels family alias never authorizes provider default when requ
   );
 });
 
-test("F2: family-based Neon ban prevents gemini-5-neon on Tiers 1-3", () => {
+test("F2: family-based Neon and Carbon ban prevents gemini-5-neon and gemini-4-carbon on Tiers 1-3", () => {
   const liveCatalog = {
     antigravity: [
       { id: "gemini-5-neon", isDefault: true },
       { id: "gemini-4-carbon", isDefault: false },
     ],
+    claude: [
+      { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+      { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
   };
 
   for (const tier of [1, 2, 3]) {
-    const agyOnly = selectModelForRole({
-      tier,
-      availableProviders: ["antigravity"],
-      liveCatalog,
-    });
-    assert.equal(agyOnly.model, "gemini-4-carbon", `tier ${tier} antigravity-only must pick carbon`);
-    assert.notEqual(detectModelFamily(agyOnly.model), "neon");
+    // Antigravity-only with only neon + carbon MUST fail closed on Tiers 1-3
+    assert.throws(
+      () =>
+        selectModelForRole({
+          tier,
+          availableProviders: ["antigravity"],
+          liveCatalog,
+        }),
+      /available ∩ allowed is empty/,
+      `tier ${tier} antigravity-only must reject neon and carbon`
+    );
 
     const multi = selectModelForRole({
       tier,
       availableProviders: ["antigravity", "claude", "codex"],
       liveCatalog,
     });
-    assert.notEqual(detectModelFamily(multi.model), "neon", `tier ${tier} multi-provider must never pick neon`);
+    assert.equal(multi.provider, "claude", `tier ${tier} must fall back to claude`);
+    assert.notEqual(detectModelFamily(multi.model), "neon");
+    assert.notEqual(detectModelFamily(multi.model), "carbon");
   }
 
-  // buildLiveRoutingReport also excludes gemini-5-neon on Tiers 1-3
+  // buildLiveRoutingReport also excludes both gemini-5-neon and gemini-4-carbon on Tiers 1-3
   const report = buildLiveRoutingReport({
     providers: ["antigravity"],
     discoverFn: () => ({ ok: true, provider: "antigravity", models: liveCatalog.antigravity, error: null }),
@@ -1874,12 +1890,15 @@ test("F2: family-based Neon ban prevents gemini-5-neon on Tiers 1-3", () => {
   for (const tier of [1, 2, 3]) {
     const agyList = report.tiers[tier].byProvider.antigravity || [];
     assert.ok(
-      agyList.every((c) => detectModelFamily(c.model) !== "neon"),
-      `report tier ${tier} must exclude gemini-5-neon`
+      agyList.every((c) => !isBannedOnTier1To3(c.model)),
+      `report tier ${tier} must exclude neon and carbon`
     );
-    assert.notEqual(detectModelFamily(report.tiers[tier].primary.model), "neon");
+    assert.equal(report.tiers[tier].primary, null);
   }
   assert.equal(report.tiers[4].primary.model, "gemini-5-neon");
+  // Tier 5 security advisors include gemini-4-carbon at high (never xhigh)
+  assert.equal(report.designCouncil.securityAdvisors[0].model, "gemini-4-carbon");
+  assert.equal(report.designCouncil.securityAdvisors[0].effort, "high");
 });
 
 test("F3 & F6: real startRun + resumeRun re-probes live models per-provider and passes live --model to driver", () => {
@@ -2143,10 +2162,19 @@ test("F9: offline allowedModels supports family aliases without liveCatalog", ()
     selectModelForRole({ tier: 1, availableProviders: ["antigravity"], allowedModels: ["helium"] }).model,
     "gemini-helium"
   );
-  assert.equal(
-    selectModelForRole({ tier: 1, availableProviders: ["antigravity"], allowedModels: ["carbon"] }).model,
-    "gemini-4-carbon"
+  // Carbon is banned from Tiers 1-3 even offline, and allowed on Tier 5 security audit at high
+  assert.throws(
+    () => selectModelForRole({ tier: 1, availableProviders: ["antigravity"], allowedModels: ["carbon"] }),
+    /available ∩ allowed is empty/
   );
+  const carbonT5 = selectModelForRole({
+    role: "audit",
+    tier: 5,
+    availableProviders: ["antigravity"],
+    allowedModels: ["carbon"],
+  });
+  assert.equal(carbonT5.model, "gemini-4-carbon");
+  assert.equal(carbonT5.effort, "high");
   assert.equal(
     selectModelForRole({ tier: 3, availableProviders: ["codex"], allowedModels: ["luna"] }).model,
     "gpt-6-luna"
@@ -2247,13 +2275,14 @@ test("F11 & F14a: stripModelSuffixes handles chained suffixes in detectModelFami
   assert.deepEqual(parseVersionTuple("claude-opus-5-20260101-v1:0"), [5, 0]);
   assert.equal(detectModelFamily("orchestrator-neon@latest"), null);
 
-  // Tiers 1-3 must never select suffixed Neon models
+  // Tiers 1-3 must never select suffixed Neon or Carbon models
   const liveCatalog = {
     antigravity: [
       { id: "gemini-5-neon[1m]", isDefault: true },
       { id: "gemini-5-neon@20260101", isDefault: false },
       { id: "gemini-5-neon@latest", isDefault: false },
-      { id: "gemini-4-carbon", isDefault: false },
+      { id: "gemini-4-carbon[1m]", isDefault: false },
+      { id: "gemini-helium", isDefault: false },
     ],
   };
   for (const tier of [1, 2, 3]) {
@@ -2262,8 +2291,9 @@ test("F11 & F14a: stripModelSuffixes handles chained suffixes in detectModelFami
       availableProviders: ["antigravity"],
       liveCatalog,
     });
-    assert.equal(choice.model, "gemini-4-carbon", `tier ${tier} must not pick suffixed neon`);
+    assert.equal(choice.model, "gemini-helium", `tier ${tier} must pick helium over suffixed neon/carbon`);
     assert.notEqual(detectModelFamily(choice.model), "neon");
+    assert.notEqual(detectModelFamily(choice.model), "carbon");
   }
 });
 
@@ -2309,4 +2339,406 @@ test("F14b: discoverLiveModels stringifies error when parsed.error.message is no
   assert.equal(typeof res.error, "string");
   assert.equal(res.error, '{"message":{"detail":"structured failure"},"code":"E_BAD"}');
   assert.doesNotMatch(res.error, /\[object Object\]/);
+});
+
+test("v3.2.0 routing: Carbon banned from T1-T3, T5 Security Specialist capped at high, T3 fallback sonnet high -> codex sol/latest high", () => {
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }] },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }] },
+      { id: "gemini-helium", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }] },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+      { id: "claude-haiku-5-5", resolvedModel: "claude-haiku-5-5", isDefault: false },
+    ],
+    codex: [
+      { id: "gpt-6-luna", isDefault: true },
+      { id: "gpt-5.6-luna", isDefault: false },
+    ],
+  };
+
+  // Carbon rejected by auditModelStaleness on Tiers 1-3
+  for (const tier of [1, 2, 3]) {
+    const audit = auditModelStaleness("gemini-4-carbon", liveCatalog.antigravity, "antigravity", { tier });
+    assert.equal(audit.stale, true);
+    assert.equal(audit.bannedOnTier, true);
+  }
+
+  // T3 fallback order: helium (medium) -> claude sonnet (high) -> codex (high, preferring sol if live)
+  const t3Primary = selectModelForRole({ tier: 3, availableProviders: ["antigravity", "claude", "codex"], liveCatalog });
+  assert.equal(t3Primary.provider, "antigravity");
+  assert.equal(t3Primary.model, "gemini-helium");
+  assert.equal(t3Primary.effort, "medium");
+
+  const t3NoAgy = selectModelForRole({ tier: 3, availableProviders: ["claude", "codex"], liveCatalog });
+  assert.equal(t3NoAgy.provider, "claude");
+  assert.equal(t3NoAgy.model, "claude-sonnet-5-6");
+  assert.equal(t3NoAgy.effort, "high");
+
+  const t3CodexLuna = selectModelForRole({ tier: 3, availableProviders: ["codex"], liveCatalog });
+  assert.equal(t3CodexLuna.provider, "codex");
+  assert.equal(t3CodexLuna.model, "gpt-6-luna");
+  assert.equal(t3CodexLuna.effort, "high");
+
+  const codexWithSol = {
+    ...liveCatalog,
+    codex: [
+      { id: "gpt-6.3-sol", isDefault: false },
+      { id: "gpt-6-luna", isDefault: true },
+    ],
+  };
+  const t3CodexSol = selectModelForRole({ tier: 3, availableProviders: ["codex"], liveCatalog: codexWithSol });
+  assert.equal(t3CodexSol.model, "gpt-6.3-sol");
+  assert.equal(t3CodexSol.effort, "high");
+
+  // Carbon effort is ALWAYS clamped to high (never xhigh)
+  assert.equal(clampEffortForModel("xhigh", "gemini-4-carbon", liveCatalog, "antigravity"), "high");
+  assert.equal(clampEffortForModel("xhigh", "gemini-4-carbon", null, "antigravity"), "high");
+
+  // Carbon is NOT in T4 routine routing table
+  const report = buildLiveRoutingReport({ liveCatalog });
+  assert.ok((report.tiers[4].byProvider.antigravity || []).every((c) => detectModelFamily(c.model) !== "carbon"));
+  for (const tier of [1, 2, 3]) {
+    assert.ok((report.tiers[tier].byProvider.antigravity || []).every((c) => detectModelFamily(c.model) !== "carbon"));
+  }
+  // T5 has Carbon (high) + Fable (high) + xhigh escalations
+  assert.ok(report.tiers[5].byProvider.antigravity.some((c) => c.model === "gemini-4-carbon" && c.effort === "high"));
+  assert.ok(report.tiers[5].byProvider.claude.some((c) => c.model === "claude-fable-5-2" && c.effort === "high"));
+  assert.ok(report.tiers[5].byProvider.claude.some((c) => c.model === "claude-opus-5-6" && c.effort === "xhigh"));
+});
+
+test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback, security advisors, and fail-closed", () => {
+  const catalogs = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true, efforts: [{ value: "high" }, { value: "xhigh" }] },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }] },
+      { id: "gemini-helium", isDefault: false },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+    codex: [{ id: "gpt-6-luna", isDefault: true }],
+  };
+
+  // Both providers live -> Neon high Lead + Claude Opus high Challenger
+  const cross = resolveDesignCouncil({ catalogs, securitySensitive: true });
+  assert.equal(cross.lead.provider, "antigravity");
+  assert.equal(cross.lead.model, "gemini-4-neon");
+  assert.equal(cross.lead.effort, "high");
+  assert.equal(cross.challenger.provider, "claude");
+  assert.equal(cross.challenger.model, "claude-opus-5-6");
+  assert.equal(cross.challenger.effort, "high");
+  assert.equal(cross.crossProvider, true);
+  assert.equal(cross.maxRounds, 2);
+  assert.equal(cross.fallbackReason, null);
+  assert.deepEqual(
+    cross.securityAdvisors.map((a) => `${a.provider}:${a.model}:${a.effort}`),
+    ["antigravity:gemini-4-carbon:high", "claude:claude-fable-5-2:high"]
+  );
+
+  // preferredLead = claude -> Opus Lead + Neon Challenger
+  const swapped = resolveDesignCouncil({ catalogs, preferredLead: "claude:opus" });
+  assert.equal(swapped.lead.provider, "claude");
+  assert.equal(swapped.challenger.provider, "antigravity");
+  assert.equal(swapped.challenger.model, "gemini-4-neon");
+  assert.equal(swapped.crossProvider, true);
+
+  // Soft Fallback (antigravity only) -> Carbon high challenges Neon
+  const agyOnly = resolveDesignCouncil({ catalogs, availableProviders: ["antigravity"] });
+  assert.equal(agyOnly.lead.model, "gemini-4-neon");
+  assert.equal(agyOnly.challenger.provider, "antigravity");
+  assert.equal(agyOnly.challenger.model, "gemini-4-carbon");
+  assert.equal(agyOnly.challenger.effort, "high");
+  assert.equal(agyOnly.crossProvider, false);
+  assert.ok(agyOnly.fallbackReason);
+
+  // Soft Fallback (claude only) -> Fable high challenges Opus
+  const claudeOnly = resolveDesignCouncil({ catalogs, availableProviders: ["claude"] });
+  assert.equal(claudeOnly.lead.model, "claude-opus-5-6");
+  assert.equal(claudeOnly.challenger.model, "claude-fable-5-2");
+  assert.equal(claudeOnly.challenger.effort, "high");
+  assert.equal(claudeOnly.crossProvider, false);
+
+  // Soft Fallback (single model allowed) -> same model fresh context
+  const singleModel = resolveDesignCouncil({
+    catalogs,
+    availableProviders: ["antigravity"],
+    allowedModels: ["gemini-4-neon"],
+  });
+  assert.equal(singleModel.lead.model, "gemini-4-neon");
+  assert.equal(singleModel.challenger.model, "gemini-4-neon");
+  assert.equal(singleModel.challenger.freshContext, true);
+  assert.equal(singleModel.crossProvider, false);
+
+  // Fail-closed when available ∩ allowed is empty
+  assert.throws(
+    () =>
+      resolveDesignCouncil({
+        catalogs,
+        availableProviders: ["codex"],
+        allowedModels: ["sol"],
+      }),
+    /available ∩ allowed is empty/
+  );
+});
+
+test("v3.2.0 council parser: fail-closed on missing/malformed verdicts and 0-challenge CHALLENGE/DISAGREE", () => {
+  // Valid CONVERGED
+  const conv = parseCouncilCritique("Notes look solid.\n\nVERDICT: CONVERGED\n");
+  assert.equal(conv.ok, true);
+  assert.equal(conv.verdict, "CONVERGED");
+
+  // Ignores fenced examples and template choice lines
+  const fenced = parseCouncilCritique(
+    "```md\nVERDICT: DISAGREE\nC1: fake\n```\nVERDICT: CONVERGED | CHALLENGE | DISAGREE\nVERDICT: CONVERGED\n"
+  );
+  assert.equal(fenced.ok, true);
+  assert.equal(fenced.verdict, "CONVERGED");
+
+  // Valid CHALLENGE with C1, C2
+  const chal = parseCouncilCritique(
+    "C1 [lib/auth.mjs:42]: Missing CSRF check\n- **C2**: Race condition on refresh\nVERDICT: CHALLENGE\n"
+  );
+  assert.equal(chal.ok, true);
+  assert.equal(chal.verdict, "CHALLENGE");
+  assert.equal(chal.challenges.length, 2);
+  assert.equal(chal.challenges[0].id, "C1");
+  assert.equal(chal.challenges[0].fileLine, "lib/auth.mjs:42");
+  assert.equal(chal.challenges[1].id, "C2");
+
+  // Fail-closed cases
+  assert.equal(parseCouncilCritique("").ok, false);
+  assert.equal(parseCouncilCritique("Looks fine, ship it.").ok, false);
+  assert.equal(parseCouncilCritique("VERDICT: MAYBE\n").ok, false);
+  assert.equal(parseCouncilCritique("VERDICT: CHALLENGE\nNo numbered list here.").ok, false);
+  assert.equal(parseCouncilCritique("VERDICT: DISAGREE\n").ok, false);
+
+  // Open Trade-off parser
+  const tradeOffs = parseOpenTradeOffs(
+    "- C1: Accept — updated spec\n- C2: Open Trade-off: eventual consistency vs strict lock\n"
+  );
+  assert.equal(tradeOffs.length, 1);
+  assert.equal(tradeOffs[0].id, "C2");
+});
+
+test("v3.2.0 runner --council: R1 converged, R1->R2 converged, R2 disagree cap, fail-closed verdict, and --security-audit", () => {
+  const validSpec = `# SPEC\n\n**Grill Status:** Completed (2 questions answered)\n\n## Goal\nCouncil test.\n\n## Files Touched\n- \`src/a.mjs\` — Create\n\n## Test Plan\nRun node.\n`;
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }] },
+      { id: "gemini-helium", isDefault: false },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-sonnet-5-6", resolvedModel: "claude-sonnet-5-6", isDefault: false },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+
+  // (a) Round 1 CONVERGED proceeds immediately to slice
+  withTempDir((repo) => {
+    let sliceCalled = false;
+    const run = startRun(repo, {
+      runId: "council-r1-ok",
+      goal: "R1 converged",
+      skipGrill: true,
+      council: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: (st) => {
+          const abs = path.join(repo, st.specPath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, validSpec, "utf8");
+          return { ok: true, specPath: st.specPath };
+        },
+        council_draft: () => ({ ok: true, text: "Draft refined." }),
+        council_critique: () => ({ ok: true, text: "No flaws.\nVERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => {
+          sliceCalled = true;
+          return { ok: true };
+        },
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(sliceCalled, true);
+    assert.equal(run.council.status, "converged");
+    assert.equal(run.council.round, 1);
+    assert.equal(run.stage, "waiting_gate2");
+  });
+
+  // (b) Round 1 CHALLENGE -> Round 2 rebuttal -> CONVERGED proceeds to slice
+  withTempDir((repo) => {
+    let critiqueCalls = 0;
+    let rebuttalCalled = false;
+    let sliceCalled = false;
+    const run = startRun(repo, {
+      runId: "council-r2-ok",
+      goal: "R2 converged",
+      skipGrill: true,
+      council: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: (st) => {
+          const abs = path.join(repo, st.specPath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, validSpec, "utf8");
+          return { ok: true, specPath: st.specPath };
+        },
+        council_draft: () => ({ ok: true, text: "Draft v1" }),
+        council_critique: () => {
+          critiqueCalls += 1;
+          if (critiqueCalls === 1) {
+            return { ok: true, text: "C1 [src/a.mjs:10]: Clarify error contract\nVERDICT: CHALLENGE\n" };
+          }
+          return { ok: true, text: "Verified.\nVERDICT: CONVERGED\n" };
+        },
+        council_rebuttal: () => {
+          rebuttalCalled = true;
+          return { ok: true, text: "- C1: Accept — documented error contract.\n" };
+        },
+        gate_spec: () => ({ ok: true }),
+        slice: () => {
+          sliceCalled = true;
+          return { ok: true };
+        },
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(critiqueCalls, 2);
+    assert.equal(rebuttalCalled, true);
+    assert.equal(sliceCalled, true);
+    assert.equal(run.council.status, "converged");
+    assert.equal(run.council.round, 2);
+  });
+
+  // (c) Round 2 DISAGREE halts at Round 2 cap (NEVER runs Round 3) and resumes cleanly with --council-resolved
+  withTempDir((repo) => {
+    let critiqueCalls = 0;
+    const halted = startRun(repo, {
+      runId: "council-r2-disagree",
+      goal: "R2 disagree",
+      skipGrill: true,
+      council: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: (st) => {
+          const abs = path.join(repo, st.specPath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, validSpec, "utf8");
+          return { ok: true, specPath: st.specPath };
+        },
+        council_draft: () => ({ ok: true, text: "Draft v1" }),
+        council_critique: () => {
+          critiqueCalls += 1;
+          if (critiqueCalls === 1) {
+            return { ok: true, text: "C1 [src/a.mjs:5]: Single vs multi-tenant key\nVERDICT: CHALLENGE\n" };
+          }
+          return { ok: true, text: "C1 [src/a.mjs:5]: Still unsafe across tenants\nVERDICT: DISAGREE\n" };
+        },
+        council_rebuttal: () => ({ ok: true, text: "- C1: Counter — single tenant only.\n" }),
+      },
+    });
+    assert.equal(critiqueCalls, 2, "must NEVER run Round 3");
+    assert.equal(halted.status, "needs_owner");
+    assert.equal(halted.haltReason, "council_disagreement");
+    assert.equal(halted.council.status, "needs_owner");
+    assert.equal(halted.council.unresolved.length, 1);
+    assert.equal(halted.council.grillQuestions.length, 1);
+
+    const resumed = resumeRun(repo, "council-r2-disagree", {
+      councilResolved: true,
+      dryRun: true,
+      noLiveProbe: true,
+      stepHandlers: {
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(resumed.council.status, "converged");
+    assert.equal(resumed.stage, "waiting_gate2");
+  });
+
+  // (d) Malformed/missing Challenger verdict fails closed
+  withTempDir((repo) => {
+    const failed = startRun(repo, {
+      runId: "council-bad-verdict",
+      goal: "Malformed verdict",
+      skipGrill: true,
+      council: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: (st) => {
+          const abs = path.join(repo, st.specPath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, validSpec, "utf8");
+          return { ok: true, specPath: st.specPath };
+        },
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "Looks great overall!" }),
+      },
+    });
+    assert.equal(failed.status, "failed");
+    assert.match(failed.haltReason, /failed closed/i);
+  });
+
+  // (e) --security-audit invokes T5 Security Specialist (gemini-4-carbon high)
+  withTempDir((repo) => {
+    let seenAdvisor = null;
+    const run = startRun(repo, {
+      runId: "council-security",
+      goal: "Auth security audit",
+      skipGrill: true,
+      council: true,
+      securityAudit: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: (st) => {
+          const abs = path.join(repo, st.specPath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, validSpec, "utf8");
+          return { ok: true, specPath: st.specPath };
+        },
+        council_draft: () => ({ ok: true, text: "Auth draft" }),
+        council_critique: () => ({ ok: true, text: "Clean.\nVERDICT: CONVERGED\n" }),
+        council_security: (st) => {
+          seenAdvisor = st.council.securityAdvisors[0];
+          return { ok: true, advisor: seenAdvisor, text: "No auth blockers.\nVERDICT: CONVERGED\n" };
+        },
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.ok(seenAdvisor);
+    assert.equal(seenAdvisor.model, "gemini-4-carbon");
+    assert.equal(seenAdvisor.effort, "high");
+    assert.equal(run.council.securityDone, true);
+    assert.equal(run.council.status, "converged");
+    assert.equal(run.stage, "waiting_gate2");
+  });
 });

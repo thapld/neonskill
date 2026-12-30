@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.1.2 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.2.0 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -20,33 +20,35 @@
 
 ### 1.1 Routing theo 5 tier
 
-Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. **Soft Cross-Model Review (`v3.0.0`)**: ưu tiên reviewer khác provider/model với builder; nếu không khả dụng, fallback sạch về provider hiện tại trong context mới mà không hard-block. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+Áp dụng 5 tier theo `available ∩ allowed`. **`gemini-4-carbon`** là chuyên gia **Tier 5 Security / Adversarial Audit** (max effort `high`, cấm đặt vào Tier 1–3 hoặc fallback thường quy Tier 4). Khi hết quota, Tier 3 dùng Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Tier 4 dùng Neon (`high`) → Claude Opus (`high`) → Codex (`sol`/`astra`/latest live, `high`), kèm **Design Council 2 vòng** (`--council`). Mọi `worker-start` phải truyền `--model` và `--effort`. **Soft Cross-Model Review (`v3.0.0+`)**: ưu tiên reviewer khác provider/model với builder; nếu không khả dụng, fallback sạch về provider hiện tại trong context mới mà không hard-block. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
-| Tier | Vai trò | Antigravity | Codex | Claude |
+| Tier | Vai trò | Antigravity | Claude | Codex |
 | --- | --- | --- | --- | --- |
-| 1 | Scout, UI click-through | Helium low | Codex live mới nhất (hiện `gpt-6-luna`) low/medium | `haiku` low/medium |
-| 2 | Init, cleanup, ship, merge, handoff | Helium low/medium | Codex live mới nhất (hiện `gpt-6-luna`) low/medium | `sonnet` low/medium |
-| 3 | Slice, fix, workers | Helium medium/high | Codex live mới nhất (hiện `gpt-6-luna`) medium/high | `sonnet` medium/high hoặc `opus` medium cho slice khó |
-| 4 | Plan, coordinator, review, verifier, eval | Neon high | Codex live mới nhất (hiện `gpt-6-luna`) high | `opus` high |
-| 5 | Bug kẹt sau 2 lần, audit chốt rủi ro cao | Neon xhigh | Codex live mới nhất (hiện `gpt-6-luna`) xhigh | `fable` high/xhigh hoặc `opus` xhigh |
+| 1 | Scout, UI click-through | Helium low | `haiku` low | `sol` nếu live, else latest live (`gpt-6-luna`) low |
+| 2 | Init, cleanup, ship, merge, handoff | Helium low/medium | `sonnet` low | `sol` nếu live, else latest live (`gpt-6-luna`) medium |
+| 3 | Slice, fix, workers | Helium medium/high | `sonnet` high | `sol` nếu live, else latest live (`gpt-6-luna`) high |
+| 4 | Plan, Design Council, coordinator, review, verifier, eval | Neon high | `opus` high | `sol`/`astra` nếu live, else latest live (`gpt-6-luna`) high |
+| 5 (Security Audit) | Audit bảo mật / adversarial (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) | `gemini-4-carbon` high *(max — cấm `xhigh`)* | `fable` high–xhigh | — |
+| 5 (Hard Escalation) | Bug kẹt sau 2 lần, `/boost` | Neon xhigh | `opus` xhigh | `sol`/`astra` nếu live, else latest live (`gpt-6-luna`) xhigh |
 
 ### 1.2 Cấu hình `Allowed Models` và fallback
 
-Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing check`** (`ORCA agent installed --json` + `ORCA agent models --agent <id>`) trên Orca, rồi lọc theo `Allowed Models` của repo. Giữ cấu hình tĩnh để bảo toàn prompt caching. Dừng nếu không còn lựa chọn hợp lệ. Cấm `flash_lite` cho code, test và review.
+Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing check`** (`ORCA agent installed --json` + `ORCA agent models --agent <id>`) trên Orca, rồi lọc theo `Allowed Models` của repo. Giữ cấu hình tĩnh để bảo toàn prompt caching. Dừng nếu không còn lựa chọn hợp lệ. Cấm `flash_lite` cho code, test và review; cấm Neon và Carbon ở Tiers 1–3.
 
 ```markdown
 ## Allowed Models
-- Tier 1 (Scout, UI): Helium low → Codex latest live (currently gpt-6-luna) low/medium → Claude haiku low/medium → Carbon low/medium.
-- Tier 2 (light ops): Helium low/medium → Codex latest live (currently gpt-6-luna) low/medium → Claude sonnet low/medium → Carbon low/medium.
-- Tier 3 (execution, fixes): Helium medium/high → Codex latest live (currently gpt-6-luna) medium/high → Claude sonnet medium/high → Carbon medium/high.
-- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex latest live (currently gpt-6-luna) high → Carbon high.
-- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex latest live (currently gpt-6-luna) xhigh.
+- Tier 1 (Scout, UI): Helium low → Claude haiku low → Codex (latest live sol, else latest live e.g. gpt-6-luna) low.
+- Tier 2 (light ops): Helium low/medium → Claude sonnet low → Codex (latest live sol, else latest live e.g. gpt-6-luna) medium.
+- Tier 3 (execution, fixes): Helium medium/high → Claude sonnet high → Codex (latest live sol, else latest live e.g. gpt-6-luna) high.
+- Tier 4 (plan, Design Council, coordinate, review, eval): Neon high → Claude opus high → Codex (latest live sol/astra, else latest live e.g. gpt-6-luna) high.
+- Tier 5 Security / Adversarial Audit: gemini-4-carbon high (max live effort, never xhigh) + Claude fable high–xhigh.
+- Tier 5 Hard Escalation: Claude opus xhigh → Neon xhigh → Codex latest live xhigh.
 - Latest-in-Family rule: always use the latest live version per family (`neonskill routing check` or `orca agent models --agent <id>`); never invoke superseded older versions (e.g. claude-opus-4-6, claude-opus-5-5, gpt-5.6-*, gemini-4-hydrogen).
-- Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
+- Keep BOTH Neon and Carbon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
 - For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Claude (`opus`/`sonnet`/`fable`/`haiku`) or Codex when Antigravity quota is exhausted.
 ```
 
-> **Ghi chú `v3.1.0`:** **`gemini-helium`** (`Gemini Helium`, KHÔNG phải `gemini-4-helium`; efforts `low | medium | high | xhigh`) đã thay **`gemini-4-hydrogen`** làm model Gemini chính cho Tier 1–3. Khi chạy `neonskill routing check` hoặc `neonskill run`, `gemini-4-hydrogen` tự map sang `gemini-helium`, Claude ưu tiên alias `opus`/`sonnet`/`fable`/`haiku`, và các bản cũ trong cùng họ không bao giờ được chọn khi có bản mới hơn live.
+> **Ghi chú `v3.2.0`:** **`gemini-4-carbon`** chỉ dùng ở **Tier 5 Security / Adversarial Audit** (max effort `high`, không hỗ trợ `xhigh`) cùng `claude:fable`. **Tier 4 Design Council** (`neonskill run start --council [--security-audit]`) chạy tối đa 2 vòng chéo model (`Neon high` draft → `Claude Opus high` critique `C1..Cn` → rebuttal → `CONVERGED`/`DISAGREE`), quá 2 vòng dừng `needs_owner` / `council_disagreement` để chủ dự án chốt ở Gate 1. **`gemini-helium`** tiếp tục là model Gemini chính cho Tier 1–3.
 
 ### 1.3 Các Artifact cốt lõi & Vòng đời
 
@@ -121,7 +123,7 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing
   5. **Bật/tắt plugin `neon-eval` toàn cục:** `agy plugin disable neon-eval` / `agy plugin enable neon-eval` (trạng thái lưu trong `config.json`, giữ nguyên qua các lần `neonskill --update`).
 - **Với T3 Code (`delegate_task`):**
   - Gọi `orchestrator_capabilities` 1 lần để đọc đúng provider/model/thinking option khả dụng, giao với `AGENTS.md` `Allowed Models` (`available ∩ allowed`).
-  - Dùng `isolation: "worktree"` cho worker (`providerInstanceId: "antigravity"`, `model: "gemini-helium"` ở `medium`, hoặc `codex` / `claudeAgent` nếu nằm trong `available ∩ allowed`), và chọn reviewer từ `available ∩ allowed` (`gemini-4-neon` → `claudeAgent` Opus / `codex` → `carbon` → `gemini-helium` · `high` — **không** hardcode `gemini-4-neon` nếu thiếu trong `orchestrator_capabilities`), kèm `pull_request_create` (`draft: true`) hoặc `link_pull_request` sau khi mở PR.
+  - Dùng `isolation: "worktree"` cho worker (`providerInstanceId: "antigravity"`, `model: "gemini-helium"` ở `medium`, hoặc `claudeAgent` Sonnet `high` / `codex` nếu nằm trong `available ∩ allowed`), và chọn reviewer từ `available ∩ allowed` (`gemini-4-neon` → `claudeAgent` Opus / `codex` ở `high` — **không** hardcode `gemini-4-neon` nếu thiếu trong `orchestrator_capabilities`, và **không** dùng `gemini-4-carbon` ở Tier 1–3), kèm `pull_request_create` (`draft: true`) hoặc `link_pull_request` sau khi mở PR.
 
 ### 2.3 Môi trường 2: Orca (`~/.agents` + `orca-cli` + `orchestration`)
 

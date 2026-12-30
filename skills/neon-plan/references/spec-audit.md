@@ -4,10 +4,17 @@
 
 Pre-implementation cold-read check that catches ambiguity, hidden design gaps, and stale repo references in `<SPEC_PATH>` before workers write code.
 
-## 1. Trigger Policy
+## 1. Trigger Policy & T4 Design Council (v3.2.0)
 
-- **Default ON**: when `<SPEC_PATH>` schedules `neon-teamwork` / `/swarm` parallel execution OR touches high-risk domains (`auth`, `billing`, `migrations`, `concurrency`).
-- **Opt-in**: for all other specs, run only when requested by the user so the 80–90% fast path remains single-pass.
+- **Mandatory T4 Design Council** for non-trivial architecture/feature specs (`neonskill run start --council`) before locking `<SPEC_PATH>` and `DECISIONS.md`; single-file mechanical chores may record `Design Council: skipped (reason: <...>)`.
+- **Bounded 2-round cross-model loop:**
+  1. **Lead** (`antigravity:gemini-4-neon · high`) writes/refines `<SPEC_PATH>`.
+  2. **Challenger** (`claude:opus · high`, read-only blind critique) returns numbered `C1..Cn` (`file:line` or concrete failure scenario) + `VERDICT: CONVERGED | CHALLENGE`.
+  3. **Round 2 (only on `CHALLENGE`):** Lead responds (`Accept` / `Counter` / `Open Trade-off`) and updates `<SPEC_PATH>` → Challenger confirms `VERDICT: CONVERGED | DISAGREE`.
+  4. **Hard cap = 2 rounds:** Any remaining `DISAGREE` or `Open Trade-off` halts immediately (`needs_owner` / `council_disagreement`) and escalates straight to **Gate 1 (`GRILL_QUESTIONS` → Orca Item `Needs you`)**.
+- **Soft Fallback:** If only 1 provider is available/allowed, fall back cleanly to a distinct same-provider frontier specialist (`gemini-4-carbon · high` challenging `gemini-4-neon`, or `claude:fable · high` challenging `claude:opus`), else same model in a fresh adversarial context.
+- **Security-sensitive specs** (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) also engage T5 Security Specialists: **`gemini-4-carbon · high`** (max live effort, never `xhigh`) and **`claude:fable · high–xhigh`**.
+- **Receipt header:** Record `Design Council: converged (...)`, `escalated-to-owner (...)`, or `skipped (reason: ...)` near the top of `<SPEC_PATH>` (checked with a non-breaking warning by `neonskill gate spec`).
 
 ## 2. Fresh-Context Subagent Isolation & Fallback
 
@@ -16,7 +23,7 @@ Spawn **1 read-only fresh-context subagent** (never 2 separate goldfish auditors
 - **Zero planner history**: pass **no** planner conversation history, rationale, grilled Q&A transcripts, or prose summary of intent.
 - **Host-instruction boundary note**: harnesses such as Codex CLI or `agy` automatically load repository/global instruction files (`AGENTS.md`, `GEMINI.md`) into fresh subagents. This is acceptable because implementing workers receive the same baseline; the isolation boundary is **planner-conversation isolation**, not absolute zero-context.
 - **Runtime fallback**: if the host environment lacks a fresh-context subagent tool (for example, standalone Antigravity IDE chat without subagent spawning), skip the audit cleanly and report `Spec audit: NOT RUN (no fresh-context subagent)` at Step 6. **Never** run the audit inside the same planner thread and label it Fresh-Eyes.
-- **Cross-model auditor routing**: for large (`> 15 KB` / multi-slice) or high-risk (`auth`, `billing`, `migrations`, `concurrency`) specs authored by Gemini, **prefer `Claude Fable` (`--agent claude --model fable --effort high`, currently `claude-fable-5-2`)** as the Fresh-Eyes auditor (falling back to `Claude Opus` / latest Codex / same-provider fresh context under Soft Cross-Model Review).
+- **Cross-model auditor routing**: for T4 Design Council critiques prefer **`Claude Opus` (`--agent claude --model opus --effort high`, currently `claude-opus-5-6`)** challenging Gemini-authored specs; for security-sensitive specs (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) engage T5 Security Specialists **`gemini-4-carbon · high`** (never `xhigh`) and **`claude:fable · high–xhigh`** (falling back under Soft Cross-Model Review when only 1 provider is available).
 
 ## 3. Six Audit Checks (`No chitchat`)
 

@@ -87,17 +87,18 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ## 10-Second Quick Router (Gặp tình huống gì → gọi skill nào)
 
-> Áp dụng 5 tier theo `available ∩ allowed`. Khi hết quota, Tier 1–3 dùng Helium → Codex → Claude → Carbon, cấm Neon. Tier 4 dùng Neon → Claude Opus → Codex → Carbon. Tier 5 dành cho bug kẹt sau 2 lần hoặc audit chốt có rủi ro cao. Mọi `worker-start` phải truyền `--model` và `--effort`. Reviewer phải dùng provider hoặc model khác builder. Xem [bảng model của 3 provider](./skills/neon-teamwork/references/model-routing.md).
+> Áp dụng 5 tier theo `available ∩ allowed`. **`gemini-4-carbon`** là chuyên gia **Tier 5 Security / Adversarial Audit** (max effort `high`, cấm đặt vào Tier 1–3 hoặc fallback thường quy Tier 4). Khi hết quota, Tier 3 dùng Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Tier 4 dùng Neon (`high`) → Claude Opus (`high`) → Codex (`sol`/`astra`/latest live, `high`), kèm **Design Council 2 vòng** (`--council`). Xem [bảng model của 3 provider](./skills/neon-teamwork/references/model-routing.md).
 
 ```markdown
 ## Allowed Models
-- Tier 1 (Scout, UI): Helium low → Codex latest live (currently gpt-6-luna) low/medium → Claude haiku low/medium → Carbon low/medium.
-- Tier 2 (light ops): Helium low/medium → Codex latest live (currently gpt-6-luna) low/medium → Claude sonnet low/medium → Carbon low/medium.
-- Tier 3 (execution, fixes): Helium medium/high → Codex latest live (currently gpt-6-luna) medium/high → Claude sonnet medium/high → Carbon medium/high.
-- Tier 4 (plan, coordinate, review, eval): Neon high → Claude opus high → Codex latest live (currently gpt-6-luna) high → Carbon high.
-- Tier 5 (two-strike stuck bugs, high-risk final audits): Neon xhigh, Claude fable high/xhigh or opus xhigh, Codex latest live (currently gpt-6-luna) xhigh.
+- Tier 1 (Scout, UI): Helium low → Claude haiku low → Codex (latest live sol, else latest live e.g. gpt-6-luna) low.
+- Tier 2 (light ops): Helium low/medium → Claude sonnet low → Codex (latest live sol, else latest live e.g. gpt-6-luna) medium.
+- Tier 3 (execution, fixes): Helium medium/high → Claude sonnet high → Codex (latest live sol, else latest live e.g. gpt-6-luna) high.
+- Tier 4 (plan, Design Council, coordinate, review, eval): Neon high → Claude opus high → Codex (latest live sol/astra, else latest live e.g. gpt-6-luna) high.
+- Tier 5 Security / Adversarial Audit: gemini-4-carbon high (max live effort, never xhigh) + Claude fable high–xhigh.
+- Tier 5 Hard Escalation: Claude opus xhigh → Neon xhigh → Codex latest live xhigh.
 - Latest-in-Family rule: always use the latest live version per family (`neonskill routing check` or `orca agent models --agent <id>`); never invoke superseded older versions (e.g. claude-opus-4-6, claude-opus-5-5, gpt-5.6-*, gemini-4-hydrogen).
-- Keep Neon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
+- Keep BOTH Neon and Carbon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
 - For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Claude (`opus`/`sonnet`/`fable`/`haiku`) or Codex when Antigravity quota is exhausted.
 ```
 
@@ -120,6 +121,7 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v3.2.0`**: (1) **Định tuyến lại `gemini-4-carbon`** thành chuyên gia **Tier 5 Security / Adversarial Audit** (`high` max, không hỗ trợ `xhigh`) đi cùng `claude:fable` (`high`–`xhigh`); loại bỏ Carbon khỏi Tiers 1–3 (chặn bằng invariant giống Neon) và khỏi fallback thường quy Tier 4; (2) **Cập nhật fallback Tier 3**: `gemini-helium (medium/high)` → `claude:sonnet (high)` → `codex` (ưu tiên `sol` live mới nhất, fallback latest live `gpt-6-luna`, `high`); (3) **Tier 4 Design Council (Skill + Code)**: `resolveDesignCouncil()`, pha `council` tối đa 2 vòng trong `neonskill run start --council [--security-audit]` (`Neon high` draft → `Claude Opus high` critique `C1..Cn` → rebuttal → `CONVERGED`/`DISAGREE`; quá 2 vòng dừng ở `needs_owner` / `council_disagreement` để lên Gate 1 `Needs you`; Soft Fallback 1 provider), parser `parseCouncilCritique` fail-closed, header `Design Council:` không chặn trong `neonskill gate spec`, và mục `Design Council (T4)` trong `neonskill routing check [--json]`.
 - **`v3.1.2`**: Bổ sung **Ratchet Graduation Rule** (*1st hit → 1 dòng prose; 2nd hit → ~1s automated test/lint/baseline-ratchet check + xóa dòng prose*) trên `neon-review`, `@verifier`, `neon-fix`, `neon-ship` và `neon-init`; thêm warning không chặn phát hiện `<cue>` lặp lại trong `docs/LESSONS.md` ở `lib/spec-parser.mjs` (`neonskill gate spec`).
 - **`v3.1.1`**: Ưu tiên `Claude Fable` (`claude-fable-5-2`, `--agent claude --model fable --effort high`) cho `Fresh-Eyes Spec Audit` với spec Gemini lớn/rủi ro cao; thêm mục tiêu `AGENTS.md ≤ 60 lines` kèm cảnh báo không chặn ở `gate spec` khi `> 80 lines / 8 KB`; thêm null-guard F15 trong `neonskill routing check`.
 - **`v3.1.0`**: Bổ sung **Dynamic Latest-in-Family Model Routing & Stale-Model Guard** (`lib/routing.mjs`, `lib/runner.mjs`, `bin/cli.mjs`): (1) `parseVersionTuple` (bóc hậu tố ngày `-YYYYMMDD` để bản cũ như `4-5-20251001` không vượt `5-5`), `detectModelFamily`, `discoverLiveModels`, `resolveLatestInFamily`, `auditModelStaleness`, và `buildLiveRoutingReport`; (2) lệnh CLI **`neonskill routing check [--json]`** kiểm tra live model qua `orca agent models --agent <id> --json` (fallback tĩnh an toàn khi offline); (3) runner tự probe live catalog khi `start`/`resume` để luôn chọn bản mới nhất trong họ (chặn `claude-opus-4-6`/`5-5`, `gpt-5.6-*`, `gemini-4-hydrogen`); (4) chuyển toàn bộ bảng routing, `SKILL.md` và `@verifier` sang alias-first (`opus`/`sonnet`/`fable`/`haiku`, Codex live mới nhất, `gemini-helium`/`gemini-4-neon`).

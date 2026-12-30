@@ -90,13 +90,13 @@ Deterministic Gates (v3.0.0):
                                                     Verify receipt/REVIEW.md/temp files & generate Draft PR body (--execute pushes/creates PR)
   neonskill gate install-hooks [--force] [--json]   Install managed .git/hooks/pre-push gate (backs up existing hook on --force)
 
-Orchestration Runner (v3.0.0):
-  neonskill run start --goal "<g>" [--driver direct|orca] [--spec <p>] [--dry-run] [--json]
-  neonskill run resume [<run-id>] [--answers "<a|json>" | --answers-file <p>] [--approve-pr] [--execute] [--json]
+Orchestration Runner (v3.0.0+):
+  neonskill run start --goal "<g>" [--driver direct|orca] [--spec <p>] [--council] [--security-audit] [--dry-run] [--json]
+  neonskill run resume [<run-id>] [--answers "<a|json>" | --answers-file <p>] [--council-resolved] [--approve-pr] [--execute] [--json]
   neonskill run status [<run-id>] [--json]
 
-Live Model Routing (v3.1.0):
-  neonskill routing check [--json]                  Probe live models across antigravity, claude & codex and resolve latest per tier
+Live Model Routing (v3.2.0):
+  neonskill routing check [--json]                  Probe live models across antigravity, claude & codex + T4 Design Council & T5 Security Advisors
 
 Positional aliases:
   install | update | check | uninstall | guide | cheatsheet | trust-harness | gate | run | routing
@@ -777,8 +777,8 @@ function handleGateCommand(args) {
 
 function printRunUsage(sub = null) {
   const bySub = {
-    start: `Usage:\n  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
-    resume: `Usage:\n  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]`,
+    start: `Usage:\n  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--council] [--security-audit] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
+    resume: `Usage:\n  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--council-resolved] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]`,
     status: `Usage:\n  neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`,
   };
   if (sub && bySub[sub]) {
@@ -787,8 +787,8 @@ function printRunUsage(sub = null) {
   }
   console.log(
     `Usage:
-  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
-  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]
+  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--council] [--security-audit] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
+  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--council-resolved] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]
   neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`
   );
 }
@@ -813,6 +813,9 @@ function handleRunCommand(args) {
   let baseBranch = null;
   let maxRounds = 3;
   let skipGrill = false;
+  let council = false;
+  let securityAudit = false;
+  let councilResolved = false;
   let dryRun = false;
   let jsonOut = false;
   let answers = null;
@@ -845,6 +848,12 @@ function handleRunCommand(args) {
       dryRun = true;
     } else if (arg === "--skip-grill") {
       skipGrill = true;
+    } else if (arg === "--council") {
+      council = true;
+    } else if (arg === "--security-audit") {
+      securityAudit = true;
+    } else if (arg === "--council-resolved") {
+      councilResolved = true;
     } else if (arg === "--approve-pr") {
       approvePr = true;
     } else if (arg === "--execute") {
@@ -947,6 +956,8 @@ function handleRunCommand(args) {
       baseBranch,
       maxRounds,
       skipGrill,
+      council,
+      securityAudit,
       dryRun,
       allowWrites,
       itemId,
@@ -963,6 +974,7 @@ function handleRunCommand(args) {
     result = resumeRun(repoRoot, runId, {
       answers,
       answersFile,
+      councilResolved,
       itemId,
       wait,
       allowWrites,
@@ -993,6 +1005,28 @@ function handleRunCommand(args) {
     console.log(
       `runId=${result.runId}  stage=${result.stage}  status=${result.status}  driver=${result.driver}`
     );
+    if (result.council?.enabled) {
+      const c = result.council;
+      const leadLabel = c.lead ? `${c.lead.provider}:${c.lead.model} (${c.lead.effort})` : "n/a";
+      const chalLabel = c.challenger
+        ? `${c.challenger.provider}:${c.challenger.model} (${c.challenger.effort})`
+        : "n/a";
+      console.log(
+        `  council: status=${c.status}  round=${c.round}/${c.maxRounds}  lead=${leadLabel}  challenger=${chalLabel}  crossProvider=${c.crossProvider}`
+      );
+      if (Array.isArray(c.unresolved) && c.unresolved.length > 0) {
+        console.log("  unresolved:");
+        for (const u of c.unresolved) {
+          console.log(`    - ${u.id}${u.fileLine ? ` [${u.fileLine}]` : ""}: ${u.summary}`);
+        }
+      }
+      if (result.status === "needs_owner" && Array.isArray(c.grillQuestions) && c.grillQuestions.length > 0) {
+        console.log("  GRILL_QUESTIONS:");
+        for (const [idx, q] of c.grillQuestions.entries()) {
+          console.log(`    ${idx + 1}. ${q.question}`);
+        }
+      }
+    }
     if (result.haltReason) console.error(`  haltReason: ${result.haltReason}`);
     if (result.escalationCommand) console.error(`  escalate: ${result.escalationCommand}`);
   }
@@ -1060,16 +1094,42 @@ function handleRoutingCommand(args) {
   console.log("");
   console.log("Resolved Latest Models by Tier:");
   console.log(
-    `  ${"Tier".padEnd(6)} ${"Primary".padEnd(28)} ${"Antigravity".padEnd(28)} ${"Claude".padEnd(28)} Codex`
+    `  ${"Tier".padEnd(6)} ${"Primary".padEnd(32)} ${"Antigravity".padEnd(36)} ${"Claude".padEnd(38)} Codex`
   );
   for (const tier of [1, 2, 3, 4, 5]) {
     const row = report.tiers[tier];
-    const primary = row.primary
+    const primary = row?.primary
       ? `${row.primary.provider}:${row.primary.model} (${row.primary.effort})`
-      : row.error || "unavailable";
+      : row?.error || "unavailable";
+    const byProv = row?.byProvider || {};
     console.log(
-      `  ${`T${tier}`.padEnd(6)} ${primary.padEnd(28)} ${formatProviderCell(row.byProvider.antigravity).padEnd(28)} ${formatProviderCell(row.byProvider.claude).padEnd(28)} ${formatProviderCell(row.byProvider.codex)}`
+      `  ${`T${tier}`.padEnd(6)} ${primary.padEnd(32)} ${formatProviderCell(byProv.antigravity).padEnd(36)} ${formatProviderCell(byProv.claude).padEnd(38)} ${formatProviderCell(byProv.codex)}`
     );
+  }
+  const dc = report.designCouncil;
+  console.log("");
+  console.log("Design Council (T4):");
+  if (dc) {
+    const lead = dc.lead
+      ? `${dc.lead.provider}:${dc.lead.model} (${dc.lead.effort})`
+      : dc.error || "unavailable";
+    const challenger = dc.challenger
+      ? `${dc.challenger.provider}:${dc.challenger.model} (${dc.challenger.effort})`
+      : "unavailable";
+    const cross = dc.crossProvider
+      ? "yes"
+      : `no${dc.fallbackReason ? ` (${dc.fallbackReason})` : ""}`;
+    const advisors =
+      Array.isArray(dc.securityAdvisors) && dc.securityAdvisors.length > 0
+        ? dc.securityAdvisors.map((a) => `${a.provider}:${a.model} (${a.effort})`).join(", ")
+        : "none";
+    console.log(`  Lead:                ${lead}`);
+    console.log(`  Challenger:          ${challenger}`);
+    console.log(`  Cross-Provider:      ${cross}`);
+    console.log(`  Max Rounds:          ${dc.maxRounds ?? 2}`);
+    console.log(`  Security Advisors:   ${advisors}`);
+  } else {
+    console.log("  unavailable");
   }
   if (report.unavailableProviders.length > 0) {
     console.log("");

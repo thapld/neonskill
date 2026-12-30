@@ -540,7 +540,32 @@ console.log(JSON.stringify({ id: "t1", ok: true, result: { agent, models: catalo
     assert.deepEqual(liveReport.unavailableProviders, []);
     assert.equal(liveReport.tiers[4].byProvider.claude[0].model, "claude-opus-5-6");
     assert.equal(liveReport.tiers[3].byProvider.codex[0].model, "gpt-6-luna");
+    assert.equal(liveReport.tiers[3].byProvider.codex[0].effort, "high");
+    assert.equal(liveReport.tiers[3].byProvider.claude[0].model, "claude-sonnet-5-6");
+    assert.equal(liveReport.tiers[3].byProvider.claude[0].effort, "high");
     assert.equal(liveReport.tiers[1].byProvider.antigravity[0].model, "gemini-helium");
+    // Carbon never in T1-T3, present in T5 security advisors at high
+    for (const tier of [1, 2, 3]) {
+      assert.ok((liveReport.tiers[tier].byProvider.antigravity || []).every((m) => m.model !== "gemini-4-carbon"));
+    }
+    assert.ok(liveReport.tiers[5].byProvider.antigravity.some((m) => m.model === "gemini-4-carbon" && m.effort === "high"));
+    // Design Council object populated
+    assert.equal(liveReport.designCouncil.lead.model, "gemini-4-neon");
+    assert.equal(liveReport.designCouncil.challenger.model, "claude-opus-5-6");
+    assert.equal(liveReport.designCouncil.crossProvider, true);
+    assert.equal(liveReport.designCouncil.maxRounds, 2);
+    assert.equal(liveReport.designCouncil.securityAdvisors.length, 2);
+
+    // Text mode prints Design Council (T4) section and updated T3/T5 rows
+    const textRes = runCli(["routing", "check"], {
+      ...env,
+      ORCA_CLI_COMMAND: fakeOrca,
+    });
+    assert.equal(textRes.status, 0, textRes.stderr);
+    assert.match(textRes.stdout, /Design Council \(T4\):/);
+    assert.match(textRes.stdout, /claude-sonnet-5-6 \(high\)/);
+    assert.match(textRes.stdout, /gemini-4-carbon \(high\)/);
+    assert.match(textRes.stdout, /claude-fable-5-2 \(high\)/);
 
     const offlineRes = runCli(["routing", "check", "--json"], {
       ...env,
@@ -551,5 +576,29 @@ console.log(JSON.stringify({ id: "t1", ok: true, result: { agent, models: catalo
     assert.deepEqual(offlineReport.unavailableProviders, ["antigravity", "claude", "codex"]);
     assert.equal(offlineReport.tiers[4].byProvider.claude[0].source, "static-default");
     assert.equal(offlineReport.tiers[4].byProvider.claude[0].model, "claude-opus-5-6");
+
+    // --help for run start includes --council and --security-audit
+    const runStartHelp = runCli(["run", "start", "--help"], env);
+    assert.equal(runStartHelp.status, 0, runStartHelp.stderr);
+    assert.match(runStartHelp.stdout, /--council/);
+    assert.match(runStartHelp.stdout, /--security-audit/);
+
+    // F15 null-guard: text mode never crashes when providers return no eligible models
+    const emptyOrca = path.join(tmpRoot, "empty-orca.mjs");
+    fs.writeFileSync(
+      emptyOrca,
+      `#!/usr/bin/env node
+const idx = process.argv.indexOf("--agent");
+const agent = idx >= 0 ? process.argv[idx + 1] : "";
+console.log(JSON.stringify({ id: "t2", ok: true, result: { agent, models: [{ id: "unknown-x", isDefault: true }] } }));
+`,
+      { encoding: "utf8", mode: 0o755 }
+    );
+    const nullGuardRes = runCli(["routing", "check"], {
+      ...env,
+      ORCA_CLI_COMMAND: emptyOrca,
+    });
+    assert.equal(nullGuardRes.status, 0, nullGuardRes.stderr);
+    assert.match(nullGuardRes.stdout, /Design Council \(T4\):/);
   });
 });

@@ -1466,3 +1466,58 @@ test("docs/LESSONS.md distinct cues produce zero duplicate-cue warnings", () => 
     assert.deepEqual(dupWarnings, []);
   });
 });
+
+test("v3.2.0 gate spec: Design Council header emits non-breaking warning when absent and passes cleanly when valid", () => {
+  makeTempRepo((repo) => {
+    // Missing Design Council header on feature spec -> ok: true + non-breaking warning
+    const noCouncilRel = writeSpec(repo, "docs/specs/2026-12-30-no-council/SPEC.md", VALID_SPEC);
+    const warnRes = runGateSpec(repo, noCouncilRel);
+    assert.equal(warnRes.ok, true, warnRes.errors.join("\n"));
+    assert.ok(
+      warnRes.warnings.some((w) => /missing a 'Design Council:' header/i.test(w)),
+      `expected Design Council warning, got: ${JSON.stringify(warnRes.warnings)}`
+    );
+
+    // Design Council: converged (...) -> no warning
+    const convSpec = VALID_SPEC.replace(
+      "**Grill Status:** Completed (3 questions answered)",
+      "**Grill Status:** Completed (3 questions answered)\n**Design Council:** converged (2 rounds, Neon high + Opus high)"
+    );
+    const convRel = writeSpec(repo, "docs/specs/2026-12-30-conv/SPEC.md", convSpec);
+    const convRes = runGateSpec(repo, convRel);
+    assert.equal(convRes.ok, true, convRes.errors.join("\n"));
+    assert.ok(convRes.warnings.every((w) => !/Design Council/i.test(w)));
+    assert.equal(convRes.designCouncil.status, "converged");
+
+    // Design Council: skipped (reason) -> no warning
+    const skipSpec = VALID_SPEC.replace(
+      "**Grill Status:** Completed (3 questions answered)",
+      "**Grill Status:** Completed (3 questions answered)\nDesign Council: skipped (trivial single-file chore)"
+    );
+    const skipRel = writeSpec(repo, "docs/specs/2026-12-30-skip/SPEC.md", skipSpec);
+    const skipRes = runGateSpec(repo, skipRel);
+    assert.equal(skipRes.ok, true, skipRes.errors.join("\n"));
+    assert.ok(skipRes.warnings.every((w) => !/Design Council/i.test(w)));
+    assert.equal(skipRes.designCouncil.status, "skipped");
+
+    // Grill Status: Skipped (trivial mechanical chore) -> auto-inherits skip, no warning
+    const choreSpec = VALID_SPEC.replace(
+      "**Grill Status:** Completed (3 questions answered)",
+      "**Grill Status:** Skipped (trivial mechanical chore)"
+    );
+    const choreRel = writeSpec(repo, "docs/specs/2026-12-30-chore/SPEC.md", choreSpec);
+    const choreRes = runGateSpec(repo, choreRel);
+    assert.equal(choreRes.ok, true, choreRes.errors.join("\n"));
+    assert.ok(choreRes.warnings.every((w) => !/Design Council/i.test(w)));
+
+    // Bare Design Council: skipped (no reason) -> hard error
+    const badSkipSpec = VALID_SPEC.replace(
+      "**Grill Status:** Completed (3 questions answered)",
+      "**Grill Status:** Completed (3 questions answered)\nDesign Council: skipped"
+    );
+    const badSkipRel = writeSpec(repo, "docs/specs/2026-12-30-bad-skip/SPEC.md", badSkipSpec);
+    const badSkipRes = runGateSpec(repo, badSkipRel);
+    assert.equal(badSkipRes.ok, false);
+    assert.ok(badSkipRes.errors.some((e) => /requires a non-empty reason/i.test(e)));
+  });
+});
