@@ -41,7 +41,7 @@ Fix review findings following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses **Ge
 5. **Return**:
    - Map each `REVIEW.md` finding # → fix (`file:line` + test added) and paste **actual test output** (at least the last 20 lines), plus the allowlist check output from step 4.
    - Always include a concise **`Next Prompts`** block populated with real `<SPEC_PATH>` and `<TEST_CMD>`:
-     - **Re-verify fixes** *(in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Codex`** / **`Carbon · HIGH`**; overwrites `REVIEW.md`)*:
+     - **Re-verify fixes** *(in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / Codex `sol`/`astra`/latest · **`HIGH`**; overwrites `REVIEW.md`)*:
        `Use neon-review to re-verify fixes against REVIEW.md, <SPEC_PATH>, and DECISIONS.md (verify with <TEST_CMD>).`
      - **If 2-strike circuit breaker hit**: output `/boost Fix finding #<id> at <file:line>; repro: <repro>; verify with <TEST_CMD>`.
      - **If round 3 ends with remaining severity 1–2 issues**: recommend `Use neon-handoff to save state and blockers into HANDOFF.md, then revisit <SPEC_PATH> with neon-plan.`

@@ -91,7 +91,7 @@ Deterministic Gates (v3.0.0):
   neonskill gate install-hooks [--force] [--json]   Install managed .git/hooks/pre-push gate (backs up existing hook on --force)
 
 Orchestration Runner (v3.0.0+):
-  neonskill run start --goal "<g>" [--driver direct|orca] [--spec <p>] [--council] [--security-audit] [--dry-run] [--json]
+  neonskill run start --goal "<g>" [--driver direct|orca] [--spec <p>] [--council] [--security-audit (implies --council)] [--dry-run] [--json]
   neonskill run resume [<run-id>] [--answers "<a|json>" | --answers-file <p>] [--council-resolved] [--approve-pr] [--execute] [--json]
   neonskill run status [<run-id>] [--json]
 
@@ -777,7 +777,7 @@ function handleGateCommand(args) {
 
 function printRunUsage(sub = null) {
   const bySub = {
-    start: `Usage:\n  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--council] [--security-audit] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
+    start: `Usage:\n  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--council] [--security-audit (implies --council)] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
     resume: `Usage:\n  neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--council-resolved] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]`,
     status: `Usage:\n  neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`,
   };
@@ -787,7 +787,7 @@ function printRunUsage(sub = null) {
   }
   console.log(
     `Usage:
-  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--council] [--security-audit] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
+  neonskill run start [--goal "<text>"] [--spec <path>] [--driver direct|orca] [--repo <dir>] [--base <branch>] [--max-rounds <n>] [--run-id <id>] [--item <n> | --auto-item] [--wait] [--allow-writes | --yolo] [--skip-grill] [--council] [--security-audit (implies --council)] [--dry-run] [--available-providers <csv>] [--allowed-models <csv>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
   neonskill run resume [<run-id>] [--run-id <id>] [--answers "<text|json>" | --answers-file <path>] [--council-resolved] [--item <n>] [--wait] [--allow-writes | --yolo] [--approve-pr] [--execute] [--base <branch>] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--repo <dir>] [--dry-run] [--json]
   neonskill run status [<run-id>] [--run-id <id>] [--repo <dir>] [--json]`
   );
@@ -852,6 +852,8 @@ function handleRunCommand(args) {
       council = true;
     } else if (arg === "--security-audit") {
       securityAudit = true;
+      // F7: --security-audit implies --council.
+      council = true;
     } else if (arg === "--council-resolved") {
       councilResolved = true;
     } else if (arg === "--approve-pr") {
@@ -924,10 +926,12 @@ function handleRunCommand(args) {
       arg.startsWith("--allowed-models=")
     ) {
       const r = readFlagValue(args, i, "--allowed-models");
-      allowedModels = r.value
+      const parsed = r.value
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
+      // F15: Explicit --allowed-models "," or blank value MUST fail closed (never "allow everything").
+      allowedModels = parsed.length > 0 ? parsed : [""];
       i = r.nextIdx;
     } else if (arg === "--test-cmd" || arg.startsWith("--test-cmd=")) {
       const r = readFlagValue(args, i, "--test-cmd");

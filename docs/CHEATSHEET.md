@@ -73,7 +73,7 @@ Use neon-teamwork to execute <SPEC_PATH> across disjoint slices (coordinator kee
 Verify the <feature> UI flow at <URL> via e2e mcp, convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), collect UI / E2E Trace, and run <TEST_CMD>.
 ```
 
-### 7) Review độc lập ở thread mới (`Neon · HIGH` hoặc `Claude Opus` / `Codex` / `Carbon · HIGH`)
+### 7) Review độc lập ở thread mới (`Neon · HIGH` hoặc `Claude Opus` / Codex `sol`/`astra`/latest · `HIGH`)
 ```text
 Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (open test files first, verify with <TEST_CMD>).
 ```

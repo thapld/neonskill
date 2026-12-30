@@ -53,5 +53,5 @@ Implement a single slice following `AGENTS.md` (or `NEON.md`) rules. Tier 3 uses
        `Verify the <feature> UI flow at <URL> via e2e mcp (engine @e2e-dev/web or @e2e-dev/mobile), convert verified steps from test_lines into a deterministic regression test (0 LLM calls in CI), and run <TEST_CMD>.`
      - **Next slice** *(if remaining)*:
        `Use neon-slice to execute Slice <N+1> from <SPEC_PATH> (verify with <TEST_CMD>).` *(or `/goal Execute Slice <N+1> from <SPEC_PATH> with neon-slice: <TEST_CMD> passes and a new test covers the change.`)*
-     - **Combined diff review** *(when ready for review, in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / **`Codex`** / **`Carbon · HIGH`**)*:
+     - **Combined diff review** *(when ready for review, in a **fresh `Gemini 4 Neon · HIGH`** thread, or allowlisted fallback **`Claude Opus`** / Codex `sol`/`astra`/latest · **`HIGH`**)*:
        `Use neon-review to audit the combined diff against <SPEC_PATH> and DECISIONS.md (verify with <TEST_CMD>).`

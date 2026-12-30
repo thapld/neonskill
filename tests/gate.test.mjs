@@ -1521,3 +1521,36 @@ test("v3.2.0 gate spec: Design Council header emits non-breaking warning when ab
     assert.ok(badSkipRes.errors.some((e) => /requires a non-empty reason/i.test(e)));
   });
 });
+
+test("F16 (audit): Design Council header handles backticks, nested parens, dash suffixes, and empty value consistently", () => {
+  makeTempRepo((repo) => {
+    const variants = [
+      ["backticks", "**Design Council:** `converged (2 rounds)`"],
+      ["nested-parens", "Design Council: converged (2 rounds (Neon + Opus))"],
+      ["em-dash", "Design Council: converged — 2 rounds"],
+      ["hyphen", "Design Council: converged - 2 rounds"],
+      ["skip-dash", "Design Council: skipped — trivial single-file chore"],
+    ];
+    for (const [slug, header] of variants) {
+      const spec = VALID_SPEC.replace(
+        "**Grill Status:** Completed (3 questions answered)",
+        `**Grill Status:** Completed (3 questions answered)\n${header}`
+      );
+      const rel = writeSpec(repo, `docs/specs/2026-12-30-f16-${slug}/SPEC.md`, spec);
+      const res = runGateSpec(repo, rel);
+      assert.equal(res.ok, true, `${slug} failed: ${res.errors.join("; ")}`);
+      assert.ok(res.warnings.every((w) => !/Design Council/i.test(w)), `${slug} unexpected warning: ${res.warnings}`);
+    }
+
+    // Empty "Design Council:" and "Design Council:   " behave identically (fail consistently)
+    for (const [slug, header] of [["empty", "Design Council:"], ["spaces", "Design Council:   "]]) {
+      const spec = VALID_SPEC.replace(
+        "**Grill Status:** Completed (3 questions answered)",
+        `**Grill Status:** Completed (3 questions answered)\n${header}`
+      );
+      const rel = writeSpec(repo, `docs/specs/2026-12-30-f16-${slug}/SPEC.md`, spec);
+      const res = runGateSpec(repo, rel);
+      assert.equal(res.ok, false, `${slug} must fail consistently`);
+    }
+  });
+});

@@ -600,5 +600,12 @@ console.log(JSON.stringify({ id: "t2", ok: true, result: { agent, models: [{ id:
     });
     assert.equal(nullGuardRes.status, 0, nullGuardRes.stderr);
     assert.match(nullGuardRes.stdout, /Design Council \(T4\):/);
+
+    // F15: --allowed-models "," must fail closed (never allow everything)
+    const emptyAllowRes = runCli(
+      ["run", "start", "--goal", "Empty allowlist", "--allowed-models", ",", "--dry-run", "--council"],
+      { ...env, ORCA_CLI_COMMAND: fakeOrca }
+    );
+    assert.notEqual(emptyAllowRes.status, 0, "F15: --allowed-models ',' must fail closed");
   });
 });
