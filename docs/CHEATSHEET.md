@@ -1,4 +1,4 @@
-# `neonskill` v3.2.0 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v3.2.1 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -114,10 +114,11 @@ neonskill run start --goal "<goal>" --driver direct # hoặc --driver orca
 Use neon-ship to clean temporary files, update docs (README + 3-line CHANGELOG), verify <TEST_CMD>, and open a Draft PR.
 ```
 
-### 11) Merge, Sync Local & Dọn Worktree (`neon-merge`)
+### 11) Merge, Sync Local & Dọn Worktree Tự động (`neon-merge`, `v3.2.1`)
 ```text
-Use neon-merge to merge this PR/branch into <base>, sync local checkout & tooling, and clean up temporary worktrees and branches.
+Use neon-merge to merge this PR/branch into <base>, sync local checkout & tooling, and automatically clean up clean merged temporary worktrees and branches.
 ```
+*(Direct path tự động dọn khi đủ 4 check an toàn và dán `git worktree list`; self-session worker phát `PENDING_WORKTREE_CLEANUP: id:<repoId>::<worktreePath>` để coordinator dọn ngay trước `orca bot item done`.)*
 
 ### 12) Opt-in AI Agent Harness & Autoresearch (`neon-eval`)
 ```text

@@ -73,7 +73,8 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 1. Create or checkout the integration branch (e.g., `feat/<feature>` from default base).
 2. Merge each slice branch one by one in dependency order.
 3. Run the full `<TEST_CMD>` after **each** merge; resolve integration issues immediately before merging the next slice.
-4. Once the integration merge passes (or when starting review), output the **`Next Prompts`** block below populated with real `<SPEC_PATH>` and `<TEST_CMD>`.
+4. Immediately after each slice/wave merges cleanly and `<TEST_CMD>` passes (with a clean working tree and `merge-base --is-ancestor` verified), release the settled worker (`ORCA orchestration worker-release --dispatch <id>`) and remove the merged temporary slice/wave worktree (`ORCA worktree rm --worktree 'id:<repoId>::<worktreePath>' --delete-branch --json` or `git worktree remove` + `git branch -d`) instead of letting merged worktrees pile up across waves.
+5. Once the integration merge passes (or when starting review), output the **`Next Prompts`** block below populated with real `<SPEC_PATH>` and `<TEST_CMD>`.
 
 ## 5. Combined Diff Review & Fix Gate
 1. Run `neon-review` in a **fresh** reviewer/worker on the integration branch against `<SPEC_PATH>` (committed + uncommitted diff, never builder summaries; `neon-review` outputs in chat and writes findings to `REVIEW.md`).
@@ -96,4 +97,5 @@ Load Orca's `orchestration` guide (`ORCA skills get orchestration`) and resolve 
 
 ## 6. Final Delivery
 - Once `severity 1–2` count is `0`, run `neon-ship` (using the `neon-ship` prompt above).
-- Once PR/branch checks are ready to land, run `neon-merge` to merge into `<base>`, sync local checkout/tooling, and cleanly remove temporary worktrees/branches.
+- Once PR/branch checks are ready to land, run `neon-merge` to merge into `<base>`, sync local checkout/tooling, and automatically remove clean merged temporary worktrees/branches.
+- **Closing gate:** never close the Orca Item (`orca bot item done`) or declare a wave/feature finished while any temporary worktree for that task already merged into `<base>` still exists in `git worktree list` / `orca worktree list --repo <project>` (if a worker emitted `PENDING_WORKTREE_CLEANUP: id:<repoId>::<worktreePath>`, release and remove it immediately first).

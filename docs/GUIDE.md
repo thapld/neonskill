@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.2.0 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.2.1 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -152,7 +152,7 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing
     ORCA orchestration worker-release --dispatch <id>
     ORCA worktree rm --worktree "id:<repoId>::<worktreePath>" --delete-branch --json
     ```
-  - **Cảnh báo:** Chỉ truyền `--delete-branch` cho worktree nhánh feature; **TUYỆT ĐỐI KHÔNG** truyền `--delete-branch` trên worktree `<base>`/`main`, và nếu đang chạy ngay bên trong worker session đó thì **không tự xóa mình** (trả selector để coordinator dọn sau `worker_done`).
+  - **Cảnh báo:** Chỉ truyền `--delete-branch` cho worktree nhánh feature; **TUYỆT ĐỐI KHÔNG** truyền `--delete-branch` trên worktree `<base>`/`main`. Khi đang chạy bên trong chính worker session đó thì **không tự xóa mình** — bắt buộc phát dòng `PENDING_WORKTREE_CLEANUP: id:<repoId>::<worktreePath>` trong `worker_done` để coordinator chạy `worker-release` + `worktree rm --delete-branch` ngay lập tức, trước khi gọi `orca bot item done`.
 
 ### 2.4 Môi trường 3: Claude Code (`~/.claude`)
 
@@ -302,7 +302,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
   1. **Pre-flight & Dirty Target-Worktree Guard:** kiểm tra `git worktree list`, `REVIEW.md`, `gh pr view --json state,isDraft,mergeStateStatus,statusCheckRollup` (nếu `isDraft: true`, xin xác nhận và chạy `gh pr ready <pr>` trước khi merge), và `git -C <main_worktree> status --untracked-files=all`. Nếu `<main_worktree>` có file sửa chưa commit **chồng lấn** với `<branch>` → **STOP và hỏi** (tuyệt đối không `git reset --hard`); nếu sạch hoặc không chồng lấn, dùng `git merge-tree --write-tree <base> <branch>` để chứng minh merge không conflict trước.
   2. **Merge (PR hoặc Local):** dọn `REVIEW.md`, `HANDOFF.md`, loại trừ `.scratch/` (chỉ xóa file nháp ngoài `.scratch/specs/` sau khi xác nhận); chạy `gh pr merge` (**bỏ `--delete-branch`** nếu worktree khác đang giữ nhánh) rồi `pull --ff-only`, hoặc `git -C <main_worktree> merge --ff-only`/`--no-edit` (chạy lại `<TEST_CMD>` nếu non-FF) và chỉ push khi được duyệt.
   3. **Sync Local Checkout & Tooling:** chạy lệnh sync định sẵn trong `AGENTS.md` (ví dụ trong `neonskill`: `node bin/cli.mjs --update --target all && node bin/cli.mjs --check`, hoặc `--update --project .` nếu dùng project-local), cài/build lại nếu đổi manifest/lockfile.
-  4. **Dọn Worktree & Nhánh từ `<main_worktree>`:** kiểm tra `git -C <main_worktree> merge-base --is-ancestor <branch> <base>` (**cấm `-D`/`--force`** với commit chưa merge), dùng Orca (`worker-release` + `orca worktree rm --worktree "id:..." --delete-branch`, không `--delete-branch` trên `main`) hoặc Git/T3 Code (`worktree remove`, `branch -d`, `worktree prune`). Trả bằng chứng SHA, sync output và `git worktree list`.
+  4. **Dọn Worktree & Nhánh tự động từ `<main_worktree>` (`v3.2.1`):** mặc định chạy tự động (không cần hỏi xác nhận lần 2) ngay khi đạt đủ 4 điều kiện an toàn: worktree tạm (không phải `<main_worktree>`/worktree user giữ lại), `merge-base --is-ancestor <branch> <base>` (hoặc PR `MERGED`), working tree sạch, và worker đã `worker-release` (**cấm `-D`/`--force`** với commit chưa merge hoặc worktree bẩn). Direct path chạy Orca (`worker-release` + `orca worktree rm --worktree 'id:...' --delete-branch --json`, không `--delete-branch` trên `main`) hoặc Git/T3 Code (`worktree remove`, `branch -d`, `worktree prune`) và dán `git worktree list`. Self-session worker phát `PENDING_WORKTREE_CLEANUP: id:<repoId>::<worktreePath>` trong `worker_done` để coordinator dọn ngay trước `orca bot item done`.
 
 ### 4.10 `neon-handoff` — Bảo toàn Trạng thái qua `/clear` & Quota Limits
 - **Mục đích:** Lưu trạng thái cô đọng để session mới tiếp tục ngay mà không mất dấu `<SPEC_PATH>` / `<MAP_PATH>` hoặc phải đọc lại lịch sử dài.
