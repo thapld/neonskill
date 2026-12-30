@@ -975,6 +975,12 @@ function handleRunCommand(args) {
     if (!runId) {
       throw new Error("neonskill run resume requires a <run-id>.");
     }
+    // F22: Reject --council and --security-audit on resume so they never silently no-op.
+    if (council || securityAudit) {
+      throw new Error(
+        "--council and --security-audit belong on 'neonskill run start', not 'neonskill run resume'."
+      );
+    }
     result = resumeRun(repoRoot, runId, {
       answers,
       answersFile,

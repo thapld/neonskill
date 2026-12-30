@@ -602,10 +602,37 @@ console.log(JSON.stringify({ id: "t2", ok: true, result: { agent, models: [{ id:
     assert.match(nullGuardRes.stdout, /Design Council \(T4\):/);
 
     // F15: --allowed-models "," must fail closed (never allow everything)
+    const dryRepo = path.join(tmpRoot, "dry-repo");
+    fs.mkdirSync(dryRepo, { recursive: true });
+    fs.writeFileSync(
+      path.join(dryRepo, "SPEC.md"),
+      "# SPEC\n\n**Grill Status:** Completed (1 question)\n**Design Council:** converged (1 round)\n\n## Goal\nDry run.\n\n## Files Touched\n- `src/a.mjs` — Create\n\n## Test Plan\nnode\n",
+      "utf8"
+    );
     const emptyAllowRes = runCli(
-      ["run", "start", "--goal", "Empty allowlist", "--allowed-models", ",", "--dry-run", "--council"],
+      ["run", "start", "--repo", dryRepo, "--spec", "SPEC.md", "--goal", "Empty allowlist", "--allowed-models", ",", "--dry-run", "--council"],
       { ...env, ORCA_CLI_COMMAND: fakeOrca }
     );
     assert.notEqual(emptyAllowRes.status, 0, "F15: --allowed-models ',' must fail closed");
+
+    // F20 (R2 audit): --driver orca --council --dry-run succeeds cleanly
+    const orcaDryRes = runCli(
+      ["run", "start", "--repo", dryRepo, "--spec", "SPEC.md", "--goal", "Orca dry run", "--driver", "orca", "--council", "--dry-run", "--skip-grill", "--json"],
+      { ...env, ORCA_CLI_COMMAND: fakeOrca }
+    );
+    const orcaDryState = JSON.parse(orcaDryRes.stdout);
+    assert.equal(orcaDryState.council.status, "converged", `F20: expected council converged, got haltReason=${orcaDryState.haltReason}`);
+    assert.notEqual(orcaDryState.stage, "council", "F20: must advance past council in dry-run");
+    assert.equal(orcaDryState.status !== "failed", true, `F20: must not fail in dry-run: ${orcaDryState.haltReason}`);
+
+    // F22 (R2 audit): run resume rejects --council and --security-audit with explicit error
+    for (const badFlag of ["--council", "--security-audit"]) {
+      const resumeFlagRes = runCli(
+        ["run", "resume", "any-run-id", badFlag],
+        { ...env, ORCA_CLI_COMMAND: fakeOrca }
+      );
+      assert.notEqual(resumeFlagRes.status, 0, `F22: run resume ${badFlag} must error`);
+      assert.match(resumeFlagRes.stderr, /run start/i);
+    }
   });
 });

@@ -1554,3 +1554,28 @@ test("F16 (audit): Design Council header handles backticks, nested parens, dash 
     }
   });
 });
+
+test("F17 (R2 audit): REVIEW.md strips 4-space-indented fenced code blocks in both directions", () => {
+  makeTempRepo((repo) => {
+    // Direction A: 4-space-indented fenced VERDICT: PASS + "Review not finished." must FAIL CLOSED
+    const fakePassReview = path.join(repo, "REVIEW.md");
+    fs.writeFileSync(
+      fakePassReview,
+      "- Example template:\n\n    ```md\n    VERDICT: PASS\n    ```\n\nReview not finished.\n",
+      "utf8"
+    );
+    const badRes = parseReviewFile(fakePassReview);
+    assert.equal(badRes.ok, false, "F17a: 4-space-indented fenced PASS must NOT pass");
+    assert.equal(badRes.hasPassVerdict, false);
+
+    // Direction B: real VERDICT: PASS + 4-space-indented fenced example VERDICT: REJECT must PASS
+    fs.writeFileSync(
+      fakePassReview,
+      "VERDICT: PASS\n\n- Example rejected block:\n\n    ```md\n    VERDICT: REJECT\n    ```\n",
+      "utf8"
+    );
+    const goodRes = parseReviewFile(fakePassReview);
+    assert.equal(goodRes.ok, true, `F17b: real PASS with indented fenced REJECT must pass: ${goodRes.parseError}`);
+    assert.equal(goodRes.verdict, "PASS");
+  });
+});

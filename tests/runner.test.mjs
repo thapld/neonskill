@@ -3159,3 +3159,420 @@ test("F14 (audit): open trade-off parsing handles canonical, Decision field, tab
   assert.equal(missingDisp.ok, false);
   assert.deepEqual(missingDisp.missingIds, ["C2"]);
 });
+
+// --- Round 2 Audit Regression Tests (F18, F3, F8, F17, F19, F20, F14, F21-F25) ---
+
+test("F18 & F3 (R2 audit): parses real Claude Opus '**C1. ...**' and rejects CONVERGED alongside all C<n> formats", () => {
+  // Real Claude Opus sample
+  const opusSample = [
+    "**C1. The SQL injection is specified as a requirement (docs/specs/x/SPEC.md:12).**",
+    "Concatenating raw user input into SQL violates security invariants.",
+    "",
+    "VERDICT: CHALLENGE",
+  ].join("\n");
+  const opusRes = parseCouncilCritique(opusSample, { round: 1 });
+  assert.equal(opusRes.ok, true, opusRes.error);
+  assert.equal(opusRes.verdict, "CHALLENGE");
+  assert.equal(opusRes.challenges.length, 1);
+  assert.equal(opusRes.challenges[0].id, "C1");
+
+  // All F3 formats alongside VERDICT: CONVERGED must fail closed on Round 1
+  const formats = [
+    "C1. SQLi\n\nVERDICT: CONVERGED\n",
+    "C1) SQLi\n\nVERDICT: CONVERGED\n",
+    "### C1 SQL injection\n\nVERDICT: CONVERGED\n",
+    "**C1**\nSQL injection body\n\nVERDICT: CONVERGED\n",
+    "| C1 | lib/auth.mjs:42 | SQL injection |\n\nVERDICT: CONVERGED\n",
+    "  C1: SQLi\n\nVERDICT: CONVERGED\n",
+  ];
+  for (const sample of formats) {
+    const res = parseCouncilCritique(sample, { round: 1 });
+    assert.equal(res.ok, false, `R1 must reject CONVERGED with challenge: ${JSON.stringify(sample)}`);
+    const secRes = parseCouncilCritique(sample, { round: 2, forbidAnyChallenge: true });
+    assert.equal(secRes.ok, false, `security must reject CONVERGED with challenge: ${JSON.stringify(sample)}`);
+    const r2Res = parseCouncilCritique(sample, { round: 2 });
+    assert.equal(r2Res.ok, false, `R2 must reject unresolved CONVERGED with challenge: ${JSON.stringify(sample)}`);
+  }
+});
+
+test("F8 & F19 & F21 (R2 audit): security re-verify embeds blocker text, preserves pass 1 report, owner resolves security halt without loop, and clears resolved trade-off", () => {
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "high" }] },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+
+  // F8: Real Orca driver full security round trip: distinct pass 1/pass 2 artifacts + blocker text in pass 2 prompt
+  withTempDir((repo) => {
+    const git = (args) => {
+      const res = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+      assert.equal(res.status, 0, `git ${args.join(" ")} failed: ${res.stderr}`);
+      return res;
+    };
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    fs.writeFileSync(path.join(repo, "README.md"), "# F8\n", "utf8");
+    git(["add", "README.md"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "feat/f8-sec"]);
+
+    const specRel = "docs/specs/f8/SPEC.md";
+    const specDir = path.join(repo, "docs/specs/f8");
+    fs.mkdirSync(specDir, { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n**Grill Status:** Completed (1 q)\n## Goal\nG\n## Files Touched\n- `src/a.mjs` — Create\n## Test Plan\nnode\n", "utf8");
+
+    let seq = 0;
+    let secPass = 0;
+    const secPrompts = [];
+    const orcaDriver = createDriver("orca", {
+      exec: (_cmd, args) => {
+        if (args[1] === "worker-start") {
+          seq += 1;
+          const prompt = args[args.indexOf("--spec") + 1] || "";
+          if (/Design Council Challenger/i.test(prompt)) {
+            fs.writeFileSync(path.join(specDir, "council-r1.md"), "VERDICT: CONVERGED\n", "utf8");
+          } else if (/T5 Security Specialist Audit/i.test(prompt)) {
+            secPass += 1;
+            secPrompts.push(prompt);
+            const m = prompt.match(/exact path `([^`]+)`/);
+            const outAbs = path.join(repo, m[1]);
+            if (secPass === 1) {
+              fs.writeFileSync(outAbs, "C1 [lib/auth.mjs:9]: XBLOCKER tenant leak\nVERDICT: CHALLENGE\n", "utf8");
+            } else {
+              fs.writeFileSync(outAbs, "Verified fixed.\nVERDICT: CONVERGED\n", "utf8");
+            }
+          } else if (/Round 2 rebuttal/i.test(prompt)) {
+            fs.writeFileSync(path.join(specDir, "council-r2-rebuttal.md"), "C1: Accept — added tenant check.\n", "utf8");
+          }
+          return {
+            status: 0,
+            stdout: JSON.stringify({ ok: true, result: { dispatchId: `ctx_f8_${seq}`, workspace: `ws::${repo}`, state: "ready" } }),
+            stderr: "",
+          };
+        }
+        if (args[1] === "worker-show") {
+          return { status: 0, stdout: JSON.stringify({ ok: true, result: { dispatchId: args[3], state: "succeeded", status: "succeeded" } }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
+      },
+    });
+
+    const run = startRun(repo, {
+      runId: "f8-orca-sec",
+      goal: "F8 security round trip",
+      specPath: specRel,
+      driver: "orca",
+      driverInstance: orcaDriver,
+      skipGrill: true,
+      securityAudit: true,
+      wait: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(run.council.status, "converged", run.haltReason);
+    assert.equal(secPass, 2);
+    assert.match(secPrompts[1], /XBLOCKER tenant leak/, "F8: pass 2 security prompt must embed pass 1 blocker text");
+    assert.ok(fs.existsSync(path.join(specDir, "council-security-r1.md")), "F8: pass 1 security report must be preserved");
+    assert.ok(fs.existsSync(path.join(specDir, "council-security-r2.md")), "F8: pass 2 security report must exist");
+  });
+
+  // F19: Security blocker halt -> owner resolves with --council-resolved -> advances cleanly to gate_spec (no infinite loop)
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f19/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f19"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    let secCalls = 0;
+    const halted = startRun(repo, {
+      runId: "f19-sec-owner-resolve",
+      goal: "F19",
+      specPath: specRel,
+      skipGrill: true,
+      securityAudit: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        council_security: () => {
+          secCalls += 1;
+          return { ok: true, text: "C1 [lib/sec.mjs:5]: Still risky\nVERDICT: CHALLENGE\n" };
+        },
+        council_rebuttal: () => ({ ok: true, text: "C1: Counter — mitigated in proxy.\n" }),
+      },
+    });
+    assert.equal(halted.status, "needs_owner");
+    assert.equal(halted.council.haltStage, "security_blocker");
+    assert.equal(secCalls, 2);
+
+    const resumed = resumeRun(repo, "f19-sec-owner-resolve", {
+      councilResolved: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        council_security: () => {
+          secCalls += 1;
+          return { ok: true, text: "C1 [lib/sec.mjs:5]: Still risky\nVERDICT: CHALLENGE\n" };
+        },
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(secCalls, 2, "F19: must NOT loop back into security specialist after owner accepted");
+    assert.equal(resumed.council.securityOwnerAccepted, true);
+    assert.equal(resumed.council.status, "converged");
+    assert.equal(resumed.stage, "waiting_gate2");
+  });
+
+  // F21: Resolved open trade-off does NOT halt a second time after pending security audit converges
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f21/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f21"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    let critiqueCalls = 0;
+    const halted = startRun(repo, {
+      runId: "f21-clear-tradeoff",
+      goal: "F21",
+      specPath: specRel,
+      skipGrill: true,
+      securityAudit: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => {
+          critiqueCalls += 1;
+          if (critiqueCalls === 1) return { ok: true, text: "C1 [a.mjs:1]: Queue choice\nVERDICT: CHALLENGE\n" };
+          return { ok: true, text: "VERDICT: CONVERGED\n" };
+        },
+        council_rebuttal: () => ({ ok: true, text: "C1: Open Trade-off — sync vs async\n" }),
+      },
+    });
+    assert.equal(halted.status, "needs_owner");
+    assert.equal(halted.council.openTradeOffs.length, 1);
+
+    const resumed = resumeRun(repo, "f21-clear-tradeoff", {
+      councilResolved: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        council_security: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(resumed.council.openTradeOffs.length, 0);
+    assert.equal(resumed.council.status, "converged");
+    assert.equal(resumed.stage, "waiting_gate2");
+  });
+});
+
+test("F14 & F23 (R2 audit): rebuttal [file:line]/comma/Open Trade-off precedence, HTML comments, tab-space indent, negated [resolved], paren/bracket Carbon, strict security role", () => {
+  // F14: [file:line], comma/period separator, and Open Trade-off wins on duplicate ID
+  const r1 = parseCouncilRebuttal("C1 [a.mjs:1]: Accept, updated validation.\n", ["C1"]);
+  assert.equal(r1.ok, true);
+  const r2 = parseCouncilRebuttal("C1: Accept. Done.\n", ["C1"]);
+  assert.equal(r2.ok, true);
+  const rDup = parseCouncilRebuttal(
+    "C1: Open Trade-off — latency vs memory\nC1: Accept — minor note\n",
+    ["C1"]
+  );
+  assert.equal(rDup.ok, true);
+  assert.equal(rDup.openTradeOffs.length, 1, "F14: Open Trade-off must win over Accept for same ID");
+
+  // F23a: leading space+tab and HTML comments
+  assert.equal(parseCouncilCritique(" \tVERDICT: CONVERGED\n").ok, false);
+  assert.equal(parseCouncilCritique("<!-- VERDICT: CONVERGED -->\n").ok, false);
+  assert.equal(parseCouncilCritique("<!-- C1: ignored -->\nVERDICT: CONVERGED\n").ok, true);
+
+  // F23b: negated [resolved] body must fail closed on Round 2
+  assert.equal(
+    parseCouncilCritique("C1 [resolved]: not fully resolved, token still leaks\n\nVERDICT: CONVERGED\n", { round: 2 }).ok,
+    false
+  );
+
+  // F23c: parenthesized/bracketed Carbon detected and banned on T1-T3
+  assert.equal(detectModelFamily("gemini-4-carbon(high)"), "carbon");
+  assert.equal(detectModelFamily("gemini-4-carbon[high]"), "carbon");
+  assert.equal(isBannedOnTier1To3("gemini-4-carbon(high)"), true);
+  assert.equal(isBannedOnTier1To3("gemini-4-carbon[high]"), true);
+
+  // F23d: selectModelForRole role=security/audit NEVER substitutes neon when carbon absent & fable live
+  const noCarbon = {
+    antigravity: [{ id: "gemini-4-neon", isDefault: true }],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+  const secPick = selectModelForRole({ role: "security", availableProviders: ["antigravity", "claude"], liveCatalog: noCarbon });
+  assert.equal(secPick.model, "claude-fable-5-2");
+  assert.throws(
+    () => selectModelForRole({ role: "audit", availableProviders: ["antigravity"], liveCatalog: { antigravity: noCarbon.antigravity } }),
+    /available ∩ allowed is empty/
+  );
+});
+
+test("F24 & F25 (R2 audit): Orca missing file fails closed, F5 all 4 cases, preferredLead mid-council resume, and security empty reply falls back to second specialist", () => {
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "high" }] },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+
+  // F24a: Orca missing critique file fails closed even if worker-show JSON contains "VERDICT: CONVERGED"
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f24/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f24"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const orcaDriver = createDriver("orca", {
+      exec: (_cmd, args) => {
+        if (args[1] === "worker-start") {
+          return { status: 0, stdout: JSON.stringify({ ok: true, result: { dispatchId: "ctx_miss", workspace: `ws::${repo}`, state: "ready" } }), stderr: "" };
+        }
+        if (args[1] === "worker-show") {
+          return { status: 0, stdout: JSON.stringify({ ok: true, result: { dispatchId: "ctx_miss", state: "succeeded", note: "VERDICT: CONVERGED" } }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
+      },
+    });
+    const run = startRun(repo, {
+      runId: "f24-orca-missing-file",
+      goal: "Missing file",
+      specPath: specRel,
+      driver: "orca",
+      driverInstance: orcaDriver,
+      skipGrill: true,
+      council: true,
+      wait: true,
+      liveCatalog,
+      stepHandlers: { scout: () => ({ ok: true }), spec_write: () => ({ ok: true, specPath: specRel }) },
+    });
+    assert.equal(run.status, "failed");
+    assert.match(run.haltReason, /failed closed/i);
+  });
+
+  // F24b: Separate F5 cases (3: unedited escalated-to-owner stays halted; 4: edited converged stays halted; 2: edited escalated-to-owner clears)
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f24-f5/SPEC.md";
+    const absSpec = path.join(repo, specRel);
+    fs.mkdirSync(path.dirname(absSpec), { recursive: true });
+    fs.writeFileSync(absSpec, "# SPEC\nDesign Council: escalated-to-owner (initial)\n", "utf8");
+    let cCalls = 0;
+    const halted = startRun(repo, {
+      runId: "f24-f5-cases",
+      goal: "F5 cases",
+      specPath: specRel,
+      skipGrill: true,
+      council: true,
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => {
+          cCalls += 1;
+          return { ok: true, text: cCalls === 1 ? "C1 [a.mjs:1]: Issue\nVERDICT: CHALLENGE\n" : "C1 [a.mjs:1]: Issue\nVERDICT: DISAGREE\n" };
+        },
+        council_rebuttal: () => ({ ok: true, text: "C1: Counter — nope\n" }),
+      },
+    });
+    assert.equal(halted.status, "needs_owner");
+
+    // Case 3: unedited escalated-to-owner stays needs_owner
+    const unedited = resumeRun(repo, "f24-f5-cases", { dryRun: true, liveCatalog });
+    assert.equal(unedited.status, "needs_owner");
+
+    // Case 4: edited converged stays needs_owner
+    fs.writeFileSync(absSpec, "# SPEC\nDesign Council: converged (faked)\n", "utf8");
+    const fakeConv = resumeRun(repo, "f24-f5-cases", { dryRun: true, liveCatalog });
+    assert.equal(fakeConv.status, "needs_owner");
+
+    // Case 2: edited escalated-to-owner clears
+    fs.writeFileSync(absSpec, "# SPEC\nDesign Council: escalated-to-owner (owner chose A)\n", "utf8");
+    const cleared = resumeRun(repo, "f24-f5-cases", {
+      dryRun: true,
+      liveCatalog,
+      stepHandlers: { gate_spec: () => ({ ok: true }), slice: () => ({ ok: true }), gate_diff: () => ({ ok: true }), review: () => ({ ok: true, findings: [] }), gate_ship: () => ({ ok: true, prBody: "ok" }) },
+    });
+    assert.equal(cleared.council.status, "converged");
+    assert.equal(cleared.stage, "waiting_gate2");
+  });
+
+  // F25: Security specialist empty reply under direct driver falls back to second specialist advisor (claude:fable)
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f25/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f25"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const modelsCalled = [];
+    const directDrv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const model = args[args.indexOf("--model") + 1];
+        const prompt = args.join(" ");
+        modelsCalled.push(model);
+        if (/T5 Security Specialist Audit/i.test(prompt)) {
+          if (model === "gemini-4-carbon") {
+            return { status: 0, stdout: "", stderr: "" }; // empty reply from Carbon
+          }
+          if (model === "claude-fable-5-2") {
+            return { status: 0, stdout: JSON.stringify({ result: "No security issues.\nVERDICT: CONVERGED\n" }), stderr: "" };
+          }
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+      },
+    });
+    const run = startRun(repo, {
+      runId: "f25-sec-fallback",
+      goal: "F25 fallback",
+      specPath: specRel,
+      driver: "direct",
+      driverInstance: directDrv,
+      skipGrill: true,
+      securityAudit: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.ok(modelsCalled.includes("gemini-4-carbon"), "must try primary security advisor first");
+    assert.ok(modelsCalled.includes("claude-fable-5-2"), "F25: must fall back to second specialist on empty reply");
+    assert.equal(run.council.status, "converged", run.haltReason);
+  });
+});
