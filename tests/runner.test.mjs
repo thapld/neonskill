@@ -3576,3 +3576,156 @@ test("F24 & F25 (R2 audit): Orca missing file fails closed, F5 all 4 cases, pref
     assert.equal(run.council.status, "converged", run.haltReason);
   });
 });
+
+// --- Round 3 (Final) Surgical Audit Regression Tests (F26, F27, F25, F28, F29, F30, F8-body) ---
+
+test("F26 & F27 & F28 & F30 (R3 audit): paren challenge, fail-open/closed [resolved], sole outer fence unwrap, inline backtick HTML comment", () => {
+  // F26: C1 (file:line): ... recognized in all 3 rows
+  assert.equal(
+    parseCouncilCritique("C1 (lib/auth.mjs:42): tenant leak\n\nVERDICT: CONVERGED\n", { round: 1 }).ok,
+    false,
+    "F26a: R1 CONVERGED with C1 (file:line) must reject"
+  );
+  const f26Chal = parseCouncilCritique("C1 (lib/auth.mjs:42): tenant leak\n\nVERDICT: CHALLENGE\n", { round: 1 });
+  assert.equal(f26Chal.ok, true, "F26b: C1 (file:line) with CHALLENGE must parse");
+  assert.equal(f26Chal.challenges.length, 1);
+  assert.equal(f26Chal.challenges[0].fileLine, "lib/auth.mjs:42");
+  assert.equal(
+    parseCouncilCritique("C1 (a.mjs:1): still open\n\nVERDICT: CONVERGED\n", { round: 2 }).ok,
+    false,
+    "F26c: R2 CONVERGED with unresolved C1 (a.mjs:1) must reject"
+  );
+
+  // F27: bare fail/fails no longer cancels valid [resolved], while 'still fails' & 'not fully resolved' stay unresolved
+  const f27OkSamples = [
+    "C2 [docs/specs/login/SPEC.md:7]: [resolved] The fail-open sentence is gone\n\nVERDICT: CONVERGED\n",
+    "C1 [resolved]: login now fails closed\n\nVERDICT: CONVERGED\n",
+    "C1 [resolved]: no longer fails on empty input\n\nVERDICT: CONVERGED\n",
+  ];
+  for (const s of f27OkSamples) {
+    const r = parseCouncilCritique(s, { round: 2 });
+    assert.equal(r.ok, true, `F27 should accept resolved sample: ${s} -> ${r.error}`);
+  }
+  const f27BadSamples = [
+    "C1 [resolved]: still fails on empty input\n\nVERDICT: CONVERGED\n",
+    "C1 [resolved]: not fully resolved, token still leaks\n\nVERDICT: CONVERGED\n",
+  ];
+  for (const s of f27BadSamples) {
+    const r = parseCouncilCritique(s, { round: 2 });
+    assert.equal(r.ok, false, `F27 must reject unresolved sample: ${s}`);
+  }
+
+  // F28: whole-reply single outer fence unwraps & parses; embedded fence with outside prose STILL fails closed
+  const wrapped = "```markdown\nC1 [src/a.mjs:10]: missing check\n\nVERDICT: CHALLENGE\n```";
+  const unwrappedRes = parseCouncilCritique(wrapped, { round: 1 });
+  assert.equal(unwrappedRes.ok, true, `F28a: sole outer fence must unwrap: ${unwrappedRes.error}`);
+  assert.equal(unwrappedRes.verdict, "CHALLENGE");
+  assert.equal(unwrappedRes.challenges.length, 1);
+
+  const embedded = "Prose outside.\n```markdown\nVERDICT: CONVERGED\n```\nMore prose.\n";
+  assert.equal(parseCouncilCritique(embedded, { round: 1 }).ok, false, "F28b: embedded fence must stay fail-closed");
+
+  // F30: literal `<!--` in inline backticks must NOT swallow VERDICT: DISAGREE
+  const f30Sample = [
+    "Note: parser must ignore literal `<!--` tokens.",
+    "C1 [lib/x.mjs:5]: real issue",
+    "VERDICT: DISAGREE",
+    "Note: closing `-->` mention.",
+  ].join("\n");
+  const f30Res = parseCouncilCritique(f30Sample, { round: 1 });
+  assert.equal(f30Res.ok, true, `F30: literal backticked <!-- must not swallow verdict: ${f30Res.error}`);
+  assert.equal(f30Res.verdict, "DISAGREE");
+  assert.equal(f30Res.challenges.length, 1);
+});
+
+test("F25 & F28 & F29 & F8-body (R3 audit): real agy empty stream returns empty text for fallback, direct prompts forbid shell & file writes, rebuttal embeds full body", () => {
+  // F25a: real agy stream-json ending in {"response":""} must return "" (NOT raw JSON stream)
+  const agyEmptyStream = [
+    JSON.stringify({ event: "step_update", step_update: { status: "denied" } }),
+    JSON.stringify({ event: "result", result: { response: "" } }),
+  ].join("\n");
+  const parsedEmpty = parseStructuredOutput(agyEmptyStream);
+  assert.equal(parsedEmpty.text, "", "F25a: structured JSON stream with empty response must return empty text");
+
+  // F25b + F28 + F29 + F8-body via real direct driver
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "high" }] },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+
+  withTempDir((repo) => {
+    const specRel = "docs/specs/r3/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/r3"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const calls = [];
+    let critiqueCount = 0;
+    const directDrv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const model = args[args.indexOf("--model") + 1];
+        const prompt = args.join(" ");
+        calls.push({ model, prompt });
+        if (/Design Council Challenger/i.test(prompt)) {
+          critiqueCount += 1;
+          if (critiqueCount === 1) {
+            return {
+              status: 0,
+              stdout: JSON.stringify({
+                result: "**C1**\nDetailed multi-line tenant leak BODY_MARKER\n\nVERDICT: CHALLENGE\n",
+              }),
+              stderr: "",
+            };
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+        }
+        if (/Round 2 rebuttal/i.test(prompt)) {
+          return { status: 0, stdout: JSON.stringify({ result: "C1: Accept — fixed tenant scope.\n" }), stderr: "" };
+        }
+        if (/T5 Security Specialist Audit/i.test(prompt)) {
+          if (model === "gemini-4-carbon") {
+            return { status: 0, stdout: agyEmptyStream, stderr: "" };
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "ok" }), stderr: "" };
+      },
+    });
+
+    const run = startRun(repo, {
+      runId: "r3-direct-council",
+      goal: "R3 direct council",
+      specPath: specRel,
+      driver: "direct",
+      driverInstance: directDrv,
+      skipGrill: true,
+      securityAudit: true,
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+
+    assert.equal(run.council.status, "converged", run.haltReason);
+    const challengerCall = calls.find((c) => /Design Council Challenger/i.test(c.prompt));
+    assert.match(challengerCall.prompt, /Do NOT run shell commands or write\/edit files/i, "F28: direct challenger must forbid shell/file writes");
+    const rebuttalCall = calls.find((c) => /Round 2 rebuttal/i.test(c.prompt));
+    assert.match(rebuttalCall.prompt, /Do NOT run shell commands/i, "F29: rebuttal prompt must forbid shell commands");
+    assert.match(rebuttalCall.prompt, /BODY_MARKER/, "F8-body: rebuttal prompt must carry full challenge body");
+    const carbonCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "gemini-4-carbon");
+    const fableCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "claude-fable-5-2");
+    assert.ok(carbonCall && fableCall, "F25b: real agy empty stream must fall back to claude-fable-5-2");
+    assert.match(carbonCall.prompt, /Do NOT run shell commands or write\/edit files/i, "F25: direct security prompt must forbid shell/file writes");
+  });
+});
