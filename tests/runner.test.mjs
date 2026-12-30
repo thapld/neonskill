@@ -3722,6 +3722,7 @@ test("F25 & F28 & F29 & F8-body (R3 audit): real agy empty stream returns empty 
     assert.match(challengerCall.prompt, /Do NOT run shell commands or write\/edit files/i, "F28: direct challenger must forbid shell/file writes");
     const rebuttalCall = calls.find((c) => /Round 2 rebuttal/i.test(c.prompt));
     assert.match(rebuttalCall.prompt, /Do NOT run shell commands/i, "F29: rebuttal prompt must forbid shell commands");
+    assert.ok(rebuttalCall.prompt.includes("Update `docs/specs/r3/SPEC.md`"), "F31: direct rebuttal prompt must instruct updating SPEC.md");
     assert.match(rebuttalCall.prompt, /BODY_MARKER/, "F8-body: rebuttal prompt must carry full challenge body");
     const carbonCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "gemini-4-carbon");
     const fableCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "claude-fable-5-2");
