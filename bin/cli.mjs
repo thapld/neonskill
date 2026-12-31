@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  archiveDecisions,
   installGitHooks,
   runGateDiff,
   runGateShip,
@@ -82,8 +83,11 @@ Usage:
   npx github:thapld/neonskill --version             Show bundled neonskill version
   npx github:thapld/neonskill --help                Show this help
 
-Deterministic Gates (v3.0.0):
-  neonskill gate spec [--spec <p>] [--json]         Validate SPEC/DECISIONS/LESSONS budgets, Grill Status & Files Touched
+Deterministic Gates (v3.0.0+):
+  neonskill gate spec [--spec <p>] [--auto-archive] [--json]
+                                                    Validate SPEC/DECISIONS/LESSONS budgets, Grill Status & Files Touched
+  neonskill gate archive-decisions [--repo <dir>] [--max-bytes <n>] [--keep-entries <n>] [--dry-run] [--json]
+                                                    Deterministically archive older DECISIONS.md entries into docs/decisions-archive/YYYY-MM.md
   neonskill gate diff [--spec <p>] [--format] [--no-test] [--json]
                                                     Check allowlist, deletions, secret scan & run lint/test in foreground
   neonskill gate ship [--spec <p>] [--execute] [--json]
@@ -628,9 +632,22 @@ function readFlagValue(args, idx, name) {
   return { value: next, nextIdx: idx + 1 };
 }
 
+function parsePositiveInt(raw, flagName) {
+  const str = String(raw ?? "").trim();
+  if (!/^\d+$/.test(str)) {
+    throw new Error(`Option ${flagName} must be a positive integer (got "${raw}").`);
+  }
+  const n = Number.parseInt(str, 10);
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new Error(`Option ${flagName} must be a positive integer (got "${raw}").`);
+  }
+  return n;
+}
+
 function printGateUsage(sub = null) {
   const bySub = {
-    spec: `Usage:\n  neonskill gate spec [--spec <path>] [--repo <dir>] [--json]`,
+    spec: `Usage:\n  neonskill gate spec [--spec <path>] [--repo <dir>] [--auto-archive] [--json]`,
+    "archive-decisions": `Usage:\n  neonskill gate archive-decisions [--repo <dir>] [--max-bytes <n>] [--keep-entries <n>] [--dry-run] [--json]`,
     diff: `Usage:\n  neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
     ship: `Usage:\n  neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
     "install-hooks": `Usage:\n  neonskill gate install-hooks [--repo <dir>] [--force] [--json]`,
@@ -641,7 +658,8 @@ function printGateUsage(sub = null) {
   }
   console.log(
     `Usage:
-  neonskill gate spec [--spec <path>] [--repo <dir>] [--json]
+  neonskill gate spec [--spec <path>] [--repo <dir>] [--auto-archive] [--json]
+  neonskill gate archive-decisions [--repo <dir>] [--max-bytes <n>] [--keep-entries <n>] [--dry-run] [--json]
   neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
   neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
   neonskill gate install-hooks [--repo <dir>] [--force] [--json]`
@@ -668,6 +686,10 @@ function handleGateCommand(args) {
   let noTest = false;
   let execute = false;
   let force = false;
+  let autoArchive = false;
+  let dryRun = false;
+  let maxBytes = undefined;
+  let keepEntries = undefined;
   let title = null;
   const cliOverrides = {};
 
@@ -686,6 +708,18 @@ function handleGateCommand(args) {
       execute = true;
     } else if (arg === "--force" || arg === "-f") {
       force = true;
+    } else if (arg === "--auto-archive") {
+      autoArchive = true;
+    } else if (arg === "--dry-run") {
+      dryRun = true;
+    } else if (arg === "--max-bytes" || arg.startsWith("--max-bytes=")) {
+      const r = readFlagValue(args, i, "--max-bytes");
+      maxBytes = parsePositiveInt(r.value, "--max-bytes");
+      i = r.nextIdx;
+    } else if (arg === "--keep-entries" || arg.startsWith("--keep-entries=")) {
+      const r = readFlagValue(args, i, "--keep-entries");
+      keepEntries = parsePositiveInt(r.value, "--keep-entries");
+      i = r.nextIdx;
     } else if (arg === "--spec" || arg.startsWith("--spec=")) {
       const r = readFlagValue(args, i, "--spec");
       specPath = r.value;
@@ -721,7 +755,14 @@ function handleGateCommand(args) {
 
   let result;
   if (sub === "spec") {
-    result = runGateSpec(repoRoot, specPath);
+    result = runGateSpec(repoRoot, specPath, { autoArchive });
+  } else if (sub === "archive-decisions") {
+    result = archiveDecisions({
+      repoDir: repoRoot,
+      maxBytes,
+      keepEntries,
+      dryRun,
+    });
   } else if (sub === "diff") {
     result = runGateDiff(repoRoot, specPath, {
       format,
@@ -739,12 +780,31 @@ function handleGateCommand(args) {
     result = installGitHooks(repoRoot, { force });
   } else {
     throw new Error(
-      `Unknown gate subcommand "${sub}". Use: spec | diff | ship | install-hooks.`
+      `Unknown gate subcommand "${sub}". Use: spec | archive-decisions | diff | ship | install-hooks.`
     );
   }
 
   if (jsonOut) {
     console.log(JSON.stringify(result, null, 2));
+  } else if (sub === "archive-decisions") {
+    if (!result.ok) {
+      console.error(`Error: ${result.error}`);
+    } else if (!result.changed) {
+      const reason =
+        result.reason === "missing"
+          ? "DECISIONS.md not found"
+          : `DECISIONS.md already within budget (${result.beforeBytes} bytes, ${result.totalEntries} entries)`;
+      console.log(`NOOP (gate archive-decisions): ${reason}`);
+    } else {
+      const prefix = result.dryRun ? "[dry-run] " : "";
+      console.log(
+        `${prefix}ARCHIVED (gate archive-decisions): ${result.beforeBytes} -> ${result.afterBytes} bytes (archived ${result.archivedCount}, kept ${result.keptEntries} of ${result.totalEntries} entries)`
+      );
+      for (const f of result.archiveFiles || []) {
+        console.log(`  ${f.path} (+${f.addedCount})`);
+      }
+    }
+    for (const w of result.warnings || []) console.warn(`  WARN: ${w}`);
   } else if (sub === "install-hooks") {
     if (result.ok) {
       console.log(`Installed managed pre-push hook: ${result.hookPath}`);
@@ -758,6 +818,11 @@ function handleGateCommand(args) {
       console.log(`PASS (${result.command}): ${result.specPath || repoRoot}`);
     } else {
       console.error(`FAIL (${result.command}): ${result.specPath || repoRoot}`);
+    }
+    if (sub === "spec" && result.autoArchive?.changed) {
+      console.log(
+        `  Auto-archived DECISIONS.md: ${result.autoArchive.beforeBytes} -> ${result.autoArchive.afterBytes} bytes (${result.autoArchive.archivedCount} archived, ${result.autoArchive.keptEntries} kept)`
+      );
     }
     for (const w of result.warnings || []) console.warn(`  WARN: ${w}`);
     for (const e of result.errors || []) console.error(`  ERROR: ${e}`);

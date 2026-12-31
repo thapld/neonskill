@@ -9,6 +9,7 @@ import { loadGateConfig, resolveActiveSpecPath } from "../lib/config.mjs";
 import { validateSpec } from "../lib/spec-parser.mjs";
 import { parseReviewFile } from "../lib/review-parser.mjs";
 import {
+  archiveDecisions,
   commitVerifiedChanges,
   installGitHooks,
   runGateDiff,
@@ -1577,5 +1578,300 @@ test("F17 (R2 audit): REVIEW.md strips 4-space-indented fenced code blocks in bo
     const goodRes = parseReviewFile(fakePassReview);
     assert.equal(goodRes.ok, true, `F17b: real PASS with indented fenced REJECT must pass: ${goodRes.parseError}`);
     assert.equal(goodRes.verdict, "PASS");
+  });
+});
+
+test("v3.2.2 archiveDecisions: oldest-first >20KB multi-month + multi-line bullets + code fence is lossless and idempotent", () => {
+  makeTempRepo((repo) => {
+    const preamble = [
+      "# DECISIONS.md",
+      "",
+      "<!-- keep -->",
+      "Durable architectural decisions for this repo.",
+      "",
+    ].join("\n");
+
+    const entries = [];
+    for (let i = 0; i < 60; i++) {
+      const month = i < 20 ? "2026-10" : i < 40 ? "2026-11" : "2026-12";
+      const day = String((i % 20) + 1).padStart(2, "0");
+      const pad = `detail_${i}_` + "x".repeat(310);
+      if (i % 5 === 0) {
+        entries.push(
+          [
+            `- ${month}-${day}: Decision ${i} multi-line — rationale ${i}`,
+            `  - sub-bullet ${pad}`,
+            "  ```js",
+            `  const d = ${i};`,
+            "  ```",
+          ].join("\n")
+        );
+      } else {
+        entries.push(`- ${month}-${day}: Decision ${i} — ${pad}`);
+      }
+    }
+    const original = preamble + entries.join("\n") + "\n";
+    const decPath = path.join(repo, "DECISIONS.md");
+    fs.writeFileSync(decPath, original, "utf8");
+    const beforeBytes = Buffer.byteLength(original, "utf8");
+    assert.ok(beforeBytes > 20 * 1024, `expected >20KB fixture, got ${beforeBytes}`);
+
+    const res = archiveDecisions({ repoDir: repo });
+    assert.equal(res.ok, true, res.error || res.warnings.join("\n"));
+    assert.equal(res.changed, true);
+    assert.equal(res.dryRun, false);
+    assert.equal(res.beforeBytes, beforeBytes);
+    assert.ok(res.afterBytes <= 15 * 1024, `expected <=15KB after archive, got ${res.afterBytes}`);
+    assert.equal(res.totalEntries, 60);
+    assert.equal(res.keptEntries + res.archivedCount, 60);
+    assert.ok(res.keptEntries <= 40 && res.keptEntries >= 5);
+    assert.ok(res.archiveFiles.length >= 1);
+
+    const activeText = fs.readFileSync(decPath, "utf8");
+    assert.ok(activeText.startsWith(preamble), "preamble must be preserved verbatim");
+
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    const combinedArchive = fs
+      .readdirSync(archiveDir)
+      .sort()
+      .map((f) => fs.readFileSync(path.join(archiveDir, f), "utf8"))
+      .join("\n");
+
+    // 100% lossless: every single entry text appears verbatim in either active DECISIONS.md or archive.
+    for (const entry of entries) {
+      const inActive = activeText.includes(entry);
+      const inArchive = combinedArchive.includes(entry);
+      assert.ok(inActive || inArchive, `entry lost: ${entry.slice(0, 60)}`);
+      assert.ok(!(inActive && inArchive), `entry duplicated: ${entry.slice(0, 60)}`);
+    }
+
+    // Oldest entries went to 2026-10.md; newest remained in DECISIONS.md.
+    const octText = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.match(octText, /^# DECISIONS Archive — 2026-10\n/);
+    assert.ok(octText.includes("Decision 0 multi-line"));
+    assert.ok(activeText.includes("Decision 59"));
+
+    // Idempotent second run makes zero changes and writes no duplicates.
+    const second = archiveDecisions({ repoDir: repo });
+    assert.equal(second.ok, true);
+    assert.equal(second.changed, false);
+    assert.equal(second.archivedCount, 0);
+    assert.equal(second.afterBytes, res.afterBytes);
+    assert.equal(fs.readFileSync(decPath, "utf8"), activeText);
+  });
+});
+
+test("v3.2.2 archiveDecisions: newest-first archives from bottom while keeping newest at top", () => {
+  makeTempRepo((repo) => {
+    const header = "# DECISIONS.md\n\nNewest first log.\n\n";
+    const entries = [];
+    for (let i = 49; i >= 0; i--) {
+      const month = i >= 30 ? "2026-12" : i >= 15 ? "2026-11" : "2026-10";
+      const day = String((i % 15) + 1).padStart(2, "0");
+      entries.push(`- **${month}-${day}**: Entry ${i} — ` + "y".repeat(420));
+    }
+    fs.writeFileSync(path.join(repo, "DECISIONS.md"), header + entries.join("\n") + "\n", "utf8");
+
+    const res = archiveDecisions({ repoDir: repo });
+    assert.equal(res.ok, true);
+    assert.equal(res.changed, true);
+    assert.ok(res.afterBytes <= 15 * 1024);
+
+    const active = fs.readFileSync(path.join(repo, "DECISIONS.md"), "utf8");
+    assert.ok(active.includes("Entry 49"));
+    assert.ok(active.indexOf("Entry 49") < active.indexOf("Entry 48"));
+    assert.equal(active.includes("Entry 0 —"), false);
+
+    const oct = fs.readFileSync(path.join(repo, "docs", "decisions-archive", "2026-10.md"), "utf8");
+    assert.ok(oct.includes("Entry 0 —"));
+    assert.ok(oct.includes("Entry 1 —"));
+  });
+});
+
+test("v3.2.2 archiveDecisions: heading-based sections, undated.md, and single wrapper heading", () => {
+  makeTempRepo((repo) => {
+    const sections = [
+      "# DECISIONS.md\n\nHeading-based log.\n",
+      "## Initial ESM Choice\nUndated rationale " + "u".repeat(300) + "\n",
+      "## 2026-10-03 — Storage Engine\nUse SQLite. " + "s".repeat(300) + "\n",
+      "## 2026-11-12 — Auth Flow\nUse OAuth2. " + "a".repeat(300) + "\n",
+      "## 2026-12-20 — Logging\nStructured JSON. " + "l".repeat(300) + "\n",
+    ];
+    fs.writeFileSync(path.join(repo, "DECISIONS.md"), sections.join("\n"), "utf8");
+
+    const res = archiveDecisions({ repoDir: repo, maxBytes: 1200, keepEntries: 2, minKeep: 1 });
+    assert.equal(res.ok, true, res.error || "");
+    assert.equal(res.changed, true);
+
+    const undatedPath = path.join(repo, "docs", "decisions-archive", "undated.md");
+    assert.equal(fs.existsSync(undatedPath), true);
+    assert.ok(fs.readFileSync(undatedPath, "utf8").includes("## Initial ESM Choice"));
+    assert.ok(
+      fs
+        .readFileSync(path.join(repo, "docs", "decisions-archive", "2026-10.md"), "utf8")
+        .includes("## 2026-10-03 — Storage Engine")
+    );
+    const active = fs.readFileSync(path.join(repo, "DECISIONS.md"), "utf8");
+    assert.ok(active.includes("## 2026-12-20 — Logging"));
+
+    // Single wrapper heading with bullet entries underneath
+    const wrapped = [
+      "# DECISIONS.md",
+      "",
+      "## Active Decisions",
+      "- 2026-10-01: Old A — " + "a".repeat(200),
+      "- 2026-10-02: Old B — " + "b".repeat(200),
+      "- 2026-12-01: New C — " + "c".repeat(200),
+      "- 2026-12-02: New D — " + "d".repeat(200),
+      "",
+    ].join("\n");
+    fs.writeFileSync(path.join(repo, "DECISIONS.md"), wrapped, "utf8");
+    const wrappedRes = archiveDecisions({ repoDir: repo, maxBytes: 600, keepEntries: 2, minKeep: 1 });
+    assert.equal(wrappedRes.ok, true);
+    assert.equal(wrappedRes.changed, true);
+    assert.equal(wrappedRes.totalEntries, 4);
+    assert.equal(wrappedRes.keptEntries, 2);
+    const wrappedActive = fs.readFileSync(path.join(repo, "DECISIONS.md"), "utf8");
+    assert.ok(wrappedActive.includes("## Active Decisions"));
+    assert.ok(wrappedActive.includes("New C"));
+    assert.ok(wrappedActive.includes("New D"));
+  });
+});
+
+test("v3.2.2 archiveDecisions: dry-run makes zero changes, missing returns noop, giant entry keeps 1 + warns, dedupe avoids prefix collision", () => {
+  makeTempRepo((repo) => {
+    // Missing DECISIONS.md
+    const missing = archiveDecisions({ repoDir: repo });
+    assert.equal(missing.ok, true);
+    assert.equal(missing.changed, false);
+    assert.equal(missing.reason, "missing");
+
+    // Dry-run makes zero disk changes
+    const decPath = path.join(repo, "DECISIONS.md");
+    const body =
+      "# DECISIONS.md\n\n" +
+      Array.from({ length: 12 }, (_, i) => `- 2026-11-${String(i + 1).padStart(2, "0")}: Item ${i} — ${"z".repeat(1600)}`).join("\n") +
+      "\n";
+    fs.writeFileSync(decPath, body, "utf8");
+
+    const dry = archiveDecisions({ repoDir: repo, dryRun: true });
+    assert.equal(dry.ok, true);
+    assert.equal(dry.dryRun, true);
+    assert.equal(dry.changed, true);
+    assert.ok(dry.archivedCount > 0);
+    assert.equal(fs.existsSync(path.join(repo, "docs", "decisions-archive")), false);
+    assert.equal(fs.readFileSync(decPath, "utf8"), body);
+
+    // Single giant entry (> 20 KB) keeps at least 1 newest entry and warns
+    const giant =
+      "# DECISIONS.md\n\n" +
+      "- 2026-10-01: Old small entry\n" +
+      `- 2026-12-20: Giant entry — ${"G".repeat(22 * 1024)}\n`;
+    fs.writeFileSync(decPath, giant, "utf8");
+    const giantRes = archiveDecisions({ repoDir: repo });
+    assert.equal(giantRes.ok, true);
+    assert.equal(giantRes.changed, true);
+    assert.equal(giantRes.keptEntries, 1);
+    assert.equal(giantRes.archivedCount, 1);
+    assert.ok(giantRes.warnings.some((w) => /single|huge|exceed/i.test(w)));
+    assert.ok(fs.readFileSync(decPath, "utf8").includes("Giant entry"));
+
+    // Dedupe on re-run never duplicates exact line AND never swallows prefix variant
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    fs.writeFileSync(
+      path.join(archiveDir, "2026-10.md"),
+      "# DECISIONS Archive — 2026-10\n\n- 2026-10-01: Foo bar\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      decPath,
+      "# DECISIONS.md\n\n- 2026-10-01: Foo\n- 2026-10-01: Foo bar\n- 2026-12-01: Keep 1\n- 2026-12-02: Keep 2\n",
+      "utf8"
+    );
+    const dedupeRes = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(dedupeRes.ok, true);
+    const octAfter = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.equal((octAfter.match(/^- 2026-10-01: Foo bar$/gm) || []).length, 1);
+    assert.equal((octAfter.match(/^- 2026-10-01: Foo$/gm) || []).length, 1);
+  });
+});
+
+test("v3.2.2 archiveDecisions: symlink and path traversal guards fail closed", () => {
+  makeTempRepo((repo) => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-outside-"));
+    try {
+      const decPath = path.join(repo, "DECISIONS.md");
+      fs.writeFileSync(
+        decPath,
+        "# DECISIONS.md\n\n" +
+          Array.from({ length: 10 }, (_, i) => `- 2026-11-${String(i + 1).padStart(2, "0")}: X${i} — ${"q".repeat(1800)}`).join("\n") +
+          "\n",
+        "utf8"
+      );
+
+      // Path traversal archiveDir
+      const trav = archiveDecisions({ repoDir: repo, archiveDir: "../outside" });
+      assert.equal(trav.ok, false);
+      assert.match(trav.error || "", /escape|inside|traversal/i);
+
+      // Symlinked archiveDir
+      fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+      fs.symlinkSync(outsideDir, path.join(repo, "docs", "decisions-archive"));
+      const symDir = archiveDecisions({ repoDir: repo });
+      assert.equal(symDir.ok, false);
+      assert.match(symDir.error || "", /symlink/i);
+      fs.unlinkSync(path.join(repo, "docs", "decisions-archive"));
+
+      // Symlinked target archive file
+      fs.mkdirSync(path.join(repo, "docs", "decisions-archive"), { recursive: true });
+      const outsideFile = path.join(outsideDir, "2026-11.md");
+      fs.writeFileSync(outsideFile, "do not touch\n", "utf8");
+      fs.symlinkSync(outsideFile, path.join(repo, "docs", "decisions-archive", "2026-11.md"));
+      const symFile = archiveDecisions({ repoDir: repo });
+      assert.equal(symFile.ok, false);
+      assert.match(symFile.error || "", /symlink/i);
+      assert.equal(fs.readFileSync(outsideFile, "utf8"), "do not touch\n");
+      fs.unlinkSync(path.join(repo, "docs", "decisions-archive", "2026-11.md"));
+
+      // Symlinked DECISIONS.md
+      fs.unlinkSync(decPath);
+      const outsideDec = path.join(outsideDir, "DECISIONS.md");
+      fs.writeFileSync(outsideDec, "# DECISIONS.md\n\n- 2026-11-01: keep\n", "utf8");
+      fs.symlinkSync(outsideDec, decPath);
+      const symDec = archiveDecisions({ repoDir: repo });
+      assert.equal(symDec.ok, false);
+      assert.match(symDec.error || "", /symlink/i);
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test("v3.2.2 gate spec: fails with archive-decisions hint when >20KB, passes when --auto-archive is passed", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-31-demo/SPEC.md", VALID_SPEC);
+    const oversized =
+      "# DECISIONS.md\n\n" +
+      Array.from({ length: 45 }, (_, i) => {
+        const month = i < 20 ? "2026-10" : "2026-11";
+        const day = String((i % 20) + 1).padStart(2, "0");
+        return `- ${month}-${day}: Entry ${i} — ${"d".repeat(500)}`;
+      }).join("\n") +
+      "\n";
+    fs.writeFileSync(path.join(repo, "DECISIONS.md"), oversized, "utf8");
+
+    // Plain gate spec fails closed with exact CLI hint
+    const failRes = runGateSpec(repo, specRel);
+    assert.equal(failRes.ok, false);
+    assert.ok(
+      failRes.errors.some((e) => e.includes("Run: neonskill gate archive-decisions")),
+      `expected exact archive hint, got: ${JSON.stringify(failRes.errors)}`
+    );
+
+    // gate spec --auto-archive rotates DECISIONS.md and passes
+    const autoRes = runGateSpec(repo, specRel, { autoArchive: true });
+    assert.equal(autoRes.ok, true, autoRes.errors.join("\n"));
+    assert.equal(autoRes.autoArchive?.changed, true);
+    assert.ok(autoRes.autoArchive?.afterBytes <= 15 * 1024);
   });
 });

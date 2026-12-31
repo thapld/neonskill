@@ -484,6 +484,7 @@ test("F18: sub-subcommands support --help and -h exiting 0", () => {
       ["gate", "diff", "-h"],
       ["gate", "ship", "--help"],
       ["gate", "install-hooks", "--help"],
+      ["gate", "archive-decisions", "--help"],
       ["run", "start", "--help"],
       ["run", "resume", "-h"],
       ["run", "status", "--help"],
@@ -634,5 +635,72 @@ console.log(JSON.stringify({ id: "t2", ok: true, result: { agent, models: [{ id:
       assert.notEqual(resumeFlagRes.status, 0, `F22: run resume ${badFlag} must error`);
       assert.match(resumeFlagRes.stderr, /run start/i);
     }
+  });
+});
+
+test("v3.2.2 CLI: gate archive-decisions validation, dry-run, real JSON output, and gate spec --auto-archive", () => {
+  withTempSandbox(({ projectDir, env }) => {
+    // Reject invalid --max-bytes / --keep-entries cleanly (exit 1)
+    for (const badArgs of [
+      ["gate", "archive-decisions", "--repo", projectDir, "--max-bytes", "0"],
+      ["gate", "archive-decisions", "--repo", projectDir, "--max-bytes", "-5"],
+      ["gate", "archive-decisions", "--repo", projectDir, "--max-bytes", "12.5"],
+      ["gate", "archive-decisions", "--repo", projectDir, "--keep-entries", "abc"],
+      ["gate", "archive-decisions", "--repo", projectDir, "--keep-entries", "0"],
+    ]) {
+      const res = runCli(badArgs, env);
+      assert.equal(res.status, 1, `expected exit 1 for ${badArgs.join(" ")}`);
+      assert.match(res.stderr, /positive integer/i);
+    }
+
+    // Create oversized DECISIONS.md + valid SPEC.md
+    fs.writeFileSync(
+      path.join(projectDir, "SPEC.md"),
+      "# SPEC\n\n**Grill Status:** Completed (1 question)\n**Design Council:** skipped (test fixture)\n\n## Goal\nTest auto archive.\n\n## Files Touched\n- `src/a.mjs` — Create\n\n## Test Plan\nnode\n",
+      "utf8"
+    );
+    const decPath = path.join(projectDir, "DECISIONS.md");
+    const oversized =
+      "# DECISIONS.md\n\n" +
+      Array.from({ length: 48 }, (_, i) => {
+        const month = i < 24 ? "2026-10" : "2026-11";
+        const day = String((i % 24) + 1).padStart(2, "0");
+        return `- ${month}-${day}: Decision ${i} — ${"k".repeat(480)}`;
+      }).join("\n") +
+      "\n";
+    fs.writeFileSync(decPath, oversized, "utf8");
+
+    // gate spec without --auto-archive fails with exact hint
+    const failSpec = runCli(["gate", "spec", "--repo", projectDir, "--spec", "SPEC.md"], env);
+    assert.equal(failSpec.status, 1);
+    assert.match(failSpec.stderr, /Run: neonskill gate archive-decisions/);
+
+    // gate archive-decisions --dry-run --json makes zero edits
+    const dryRes = runCli(["gate", "archive-decisions", "--repo", projectDir, "--dry-run", "--json"], env);
+    assert.equal(dryRes.status, 0, dryRes.stderr);
+    const dryPayload = JSON.parse(dryRes.stdout);
+    assert.equal(dryPayload.ok, true);
+    assert.equal(dryPayload.dryRun, true);
+    assert.equal(dryPayload.changed, true);
+    assert.equal(fs.existsSync(path.join(projectDir, "docs", "decisions-archive")), false);
+    assert.equal(fs.readFileSync(decPath, "utf8"), oversized);
+
+    // gate spec --auto-archive --json rotates and passes (exit 0)
+    const autoSpec = runCli(["gate", "spec", "--repo", projectDir, "--spec", "SPEC.md", "--auto-archive", "--json"], env);
+    assert.equal(autoSpec.status, 0, autoSpec.stderr);
+    const autoPayload = JSON.parse(autoSpec.stdout);
+    assert.equal(autoPayload.ok, true);
+    assert.equal(autoPayload.autoArchive.changed, true);
+    assert.ok(autoPayload.autoArchive.afterBytes <= 15 * 1024);
+
+    // gate --help and neonskill --help document archive-decisions and --auto-archive
+    const gateHelp = runCli(["gate", "--help"], env);
+    assert.equal(gateHelp.status, 0);
+    assert.match(gateHelp.stdout, /archive-decisions/);
+    assert.match(gateHelp.stdout, /--auto-archive/);
+    const rootHelp = runCli(["--help"], env);
+    assert.equal(rootHelp.status, 0);
+    assert.match(rootHelp.stdout, /archive-decisions/);
+    assert.match(rootHelp.stdout, /--auto-archive/);
   });
 });
