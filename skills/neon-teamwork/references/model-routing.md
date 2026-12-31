@@ -20,7 +20,7 @@ Choose the tier by task, then intersect live capabilities with the repository's 
 | 2 · Light ops (`neon-ship`, `neon-merge`, `neon-init`, `neon-cleanup`, `neon-handoff`) | `gemini-helium` · `low`–`medium` | `sonnet` (currently `claude-sonnet-5-6`) · `low`–`medium` | latest live `sol` if live, else latest live Codex (currently `gpt-6-luna`) · `medium` |
 | 3 · Core execution and fixes (`neon-slice`, `neon-fix`, `/swarm` and `neon-teamwork` workers) | `gemini-helium` · `medium` (`high` for hard slices) | `sonnet` (currently `claude-sonnet-5-6`) · `high` | latest live `sol` if live, else latest live Codex (currently `gpt-6-luna`) · `high` |
 | 4 · Architecture, Design Council, coordination and independent review (`neon-plan`, `neon-review`, `@verifier`, `neon-eval`, coordinator) | `gemini-4-neon` · `high` | `opus` (currently `claude-opus-5-6`) · `high` | latest live `sol`/`astra` if live, else latest live Codex (currently `gpt-6-luna`) · `high` |
-| 5 · Security / Adversarial Audit Specialists (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) | `gemini-4-carbon` · `high` *(max live effort — NEVER `xhigh`)* | `fable` (currently `claude-fable-5-2`) · `high`–`xhigh` | — |
+| 5 · Security / Adversarial Audit Specialists (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes) | `gemini-4-carbon` · `high` *(max live effort — NEVER `xhigh`)* | `fable` (currently `claude-fable-5-2`) · `high`–`xhigh` | — |
 | 5 · Hard Escalation (genuine two-strike stuck bugs, `/boost`) | `gemini-4-neon` · `xhigh` | `opus` (currently `claude-opus-5-6`) · `xhigh` | latest live `sol`/`astra` if live, else latest live Codex (currently `gpt-6-luna`) · `xhigh` |
 
 > **Alias-first & exact ID notes:**
@@ -36,7 +36,7 @@ No single frontier model designs perfectly alone. For non-trivial architecture/f
 - **Round 1:** Lead drafts/refines `SPEC.md` → Challenger emits numbered `C1..Cn` (`file:line` or concrete failure scenario) + `VERDICT: CONVERGED | CHALLENGE`.
 - **Round 2 (only on `CHALLENGE`):** Lead responds (`Accept` / `Counter` / `Open Trade-off`) and updates `SPEC.md` → Challenger confirms `VERDICT: CONVERGED | DISAGREE`.
 - **Hard cap = 2 rounds.** Unresolved disagreements or `Open Trade-off` items after Round 2 STOP immediately (`needs_owner` / `council_disagreement`) and escalate to **Gate 1 (`GRILL_QUESTIONS` / Orca Item `Needs you`)**.
-- **Security-sensitive specs** (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) also engage T5 Security Specialists: **`antigravity:gemini-4-carbon · high`** and **`claude:fable · high`–`xhigh`**.
+- **Security-sensitive specs** (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes) also engage T5 Security Specialists: **`antigravity:gemini-4-carbon · high`** and **`claude:fable · high`–`xhigh`**.
 
 ## Quota-exhausted fallback
 
@@ -47,7 +47,7 @@ No single frontier model designs perfectly alone. For non-trivial architecture/f
 - **Tier 5:** Security/Adversarial Audit: `gemini-4-carbon` (`high` max) + `claude:fable` (`high`–`xhigh`). Hard Escalation: `claude:opus` (`xhigh`) → `gemini-4-neon` (`xhigh`) → Codex (`xhigh`).
 - Never use `flash_lite` for execution, tests, or review.
 
-**Soft Cross-Model Review (v3.0.0+).** Prefer a different provider or model than the builder for `neon-review` / `@verifier` (e.g., Helium builder reviewed by Claude `opus`, Neon, or latest live Codex; Codex builder reviewed by Neon or Claude `opus`; Claude builder reviewed by Neon or latest live Codex). If no alternate provider is available or allowed, fall back cleanly to the current provider in a fresh context (preferring a different model/specialist when available, else same model in a fresh context) — **never hard-block** solely because a second provider is unavailable.
+**Soft Cross-Model Review (v3.0.0+).** Prefer a different provider or model than the builder for `neon-review` / `@verifier` (e.g., Helium builder reviewed by Claude `opus`, Neon, or latest live Codex; Codex builder reviewed by Neon or Claude `opus`; Claude builder reviewed by Neon or latest live Codex). If no alternate provider is available or allowed, fall back cleanly to the current provider in a fresh context (preferring a different non-specialist model/tier when available, else same model in a fresh context — never Carbon/Fable on non-security work) — **never hard-block** solely because a second provider is unavailable.
 
 ## Orca dispatch
 

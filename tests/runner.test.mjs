@@ -2539,6 +2539,109 @@ test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback
       }),
     /available ∩ allowed is empty/
   );
+
+  // F3: same-provider Tier 4 non-specialist fallback uses "same-provider Tier 4 model" label
+  const codexT4Fallback = resolveDesignCouncil({
+    catalogs: {
+      codex: [
+        { id: "gpt-6.2-sol", isDefault: true },
+        { id: "gpt-6.2-astra", isDefault: false },
+      ],
+    },
+    availableProviders: ["codex"],
+    securitySensitive: false,
+  });
+  assert.equal(codexT4Fallback.challenger.model, "gpt-6.2-astra");
+  assert.match(codexT4Fallback.fallbackReason, /same-provider Tier 4 model/);
+  assert.doesNotMatch(codexT4Fallback.fallbackReason, /same-provider specialist/);
+});
+
+test("F5 (v3.2.3 audit): startRun and resumeRun propagate securityAudit to single-provider challenger model", () => {
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true, efforts: [{ value: "high" }] },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }] },
+      { id: "gemini-helium", isDefault: false },
+    ],
+  };
+
+  // Start paused at Gate 1 with securityAudit: false -> challenger is fresh gemini-4-neon
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f5-nonsec/SPEC.md";
+    const started = startRun(repo, {
+      runId: "f5-nonsec",
+      goal: "Non-security single-provider council",
+      specPath: specRel,
+      driver: "direct",
+      council: true,
+      securityAudit: false,
+      availableProviders: ["antigravity"],
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        plan_grill: () => ({ ok: true, grillQuestions: [{ question: "Confirm?" }] }),
+      },
+    });
+    assert.equal(started.stage, "waiting_gate1");
+    assert.equal(started.council.challenger.model, "gemini-4-neon");
+    assert.equal(started.council.challenger.freshContext, true);
+
+    // Resume with securityAudit: false preserved -> stays gemini-4-neon
+    const resumedNonSec = resumeRun(repo, "f5-nonsec", {
+      answers: { q1: "Yes" },
+      liveCatalog,
+      stepHandlers: {
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(resumedNonSec.council.challenger.model, "gemini-4-neon");
+  });
+
+  // Start paused at Gate 1 with securityAudit: false, resume with securityAudit: true -> switches to gemini-4-carbon
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f5-sec/SPEC.md";
+    const started = startRun(repo, {
+      runId: "f5-sec",
+      goal: "Security single-provider council",
+      specPath: specRel,
+      driver: "direct",
+      council: true,
+      securityAudit: false,
+      availableProviders: ["antigravity"],
+      liveCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        plan_grill: () => ({ ok: true, grillQuestions: [{ question: "Confirm?" }] }),
+      },
+    });
+    assert.equal(started.council.challenger.model, "gemini-4-neon");
+
+    const resumedSec = resumeRun(repo, "f5-sec", {
+      answers: { q1: "Yes" },
+      securityAudit: true,
+      liveCatalog,
+      stepHandlers: {
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        council_security: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(resumedSec.council.challenger.model, "gemini-4-carbon");
+    assert.equal(resumedSec.council.challenger.effort, "high");
+  });
 });
 
 test("v3.2.0 council parser: fail-closed on missing/malformed verdicts and 0-challenge CHALLENGE/DISAGREE", () => {

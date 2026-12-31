@@ -2850,6 +2850,20 @@ Run \`node -e "process.exit(0)"\`.
       );
     }
 
+    // F4: dash-after-paren and space/underscore-undo aliases parse cleanly as one-click
+    for (const rawHeader of [
+      "Undo Cost: one-click (note) — extra",
+      "Undo Cost: one-click (docs only) - reversible",
+      "Undo Cost: one click",
+      "Undo Cost: one_click undo",
+    ]) {
+      const rel = writeSpec(repo, "docs/specs/u-f4/SPEC.md", baseBody(rawHeader + "\n"));
+      const res = validateSpec(repo, rel);
+      assert.equal(res.ok, true, `${rawHeader}: ${res.errors.join("\n")}`);
+      assert.equal(res.undoCost, "one-click", `${rawHeader} -> expected one-click, got ${res.undoCost} (${JSON.stringify(res.warnings)})`);
+      assert.equal(res.warnings.some((w) => /Undo Cost|Design Council/i.test(w)), false, rawHeader);
+    }
+
     // CLI gate spec --json exposes undoCost cleanly
     const cliRel = writeSpec(repo, "docs/specs/u-cli/SPEC.md", baseBody("**Undo Cost:** one-click\n"));
     const cliRes = spawnSync(
@@ -2863,4 +2877,65 @@ Run \`node -e "process.exit(0)"\`.
     assert.equal(parsed.undoCost, "one-click");
     assert.equal(parsed.warnings.length, 0);
   });
+});
+
+test("F2 (v3.2.3 audit): gate ship Merge-Danger Call maps Undo Cost levels and preserves Two-way door when omitted", () => {
+  const cases = [
+    {
+      name: "one-click",
+      header: "**Undo Cost:** one-click\n",
+      expected: "- One-click undo (reversible in 1 revert; verify blast radius before merging).",
+    },
+    {
+      name: "cleanup",
+      header: "**Undo Cost:** cleanup\n",
+      expected: "- Cleanup undo (revert requires follow-up cleanup; verify blast radius before merging).",
+    },
+    {
+      name: "no-undo",
+      header: "**Undo Cost:** no-undo\n**Design Council:** converged (1 round, Neon high + Opus high)\n",
+      expected: "- No undo (irreversible / high blast radius — requires T5 Security audit and explicit owner sign-off before merging).",
+    },
+    {
+      name: "omitted",
+      header: "",
+      expected: "- Two-way door (verify blast radius before merging).",
+    },
+  ];
+
+  for (const tc of cases) {
+    makeTempRepo((repo) => {
+      const specRel = writeSpec(
+        repo,
+        `docs/specs/ship-${tc.name}/SPEC.md`,
+        `# SPEC — Ship ${tc.name}
+
+**Grill Status:** Completed (1 question answered)
+${tc.header}
+## Goal
+Verify Merge-Danger Call for ${tc.name}.
+
+## Files Touched
+- \`src/demo.mjs\` — Create
+
+## Test Plan
+Run node.
+`
+      );
+      fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "src", "demo.mjs"), "export const ok = true;\n", "utf8");
+      git(repo, ["add", specRel, "src/demo.mjs"]);
+      git(repo, ["commit", "-m", `feat: ship ${tc.name}`]);
+      fs.writeFileSync(path.join(repo, "REVIEW.md"), "VERDICT: PASS\nNo findings.\n", "utf8");
+
+      const res = runGateShip(repo, specRel, {
+        cliOverrides: { testCmd: 'node -e "console.log(\'SHIP_OK\')"' },
+      });
+      assert.equal(res.ok, true, `${tc.name}: ${res.errors.join("\n")}`);
+      assert.ok(
+        res.prBody.includes(`## Merge-Danger Call\n${tc.expected}`),
+        `${tc.name}: expected "${tc.expected}" in PR body:\n${res.prBody}`
+      );
+    });
+  }
 });

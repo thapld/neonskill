@@ -28,7 +28,7 @@
 | 2 | Init, cleanup, ship, merge, handoff | Helium low/medium | `sonnet` low | `sol` nếu live, else latest live (`gpt-6-luna`) medium |
 | 3 | Slice, fix, workers | Helium medium/high | `sonnet` high | `sol` nếu live, else latest live (`gpt-6-luna`) high |
 | 4 | Plan, Design Council, coordinator, review, verifier, eval | Neon high | `opus` high | `sol`/`astra` nếu live, else latest live (`gpt-6-luna`) high |
-| 5 (Security Audit) | Audit bảo mật / adversarial (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) | `gemini-4-carbon` high *(max — cấm `xhigh`)* | `fable` high–xhigh | — |
+| 5 (Security Audit) | Audit bảo mật / adversarial (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes) | `gemini-4-carbon` high *(max — cấm `xhigh`)* | `fable` high–xhigh | — |
 | 5 (Hard Escalation) | Bug kẹt sau 2 lần, `/boost` | Neon xhigh | `opus` xhigh | `sol`/`astra` nếu live, else latest live (`gpt-6-luna`) xhigh |
 
 ### 1.2 Cấu hình `Allowed Models` và fallback
