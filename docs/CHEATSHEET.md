@@ -1,4 +1,4 @@
-# `neonskill` v3.2.1 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v3.2.3 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -6,7 +6,7 @@
 
 ## 1. Prompt Copy-Paste Theo Từng Pha
 
-> Áp dụng 5 tier theo `available ∩ allowed`. **`gemini-4-carbon`** là chuyên gia **Tier 5 Security / Adversarial Audit** (max `high`, cấm đặt vào Tier 1–3 hoặc fallback thường quy Tier 4). Tier 3 fallback: Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Tier 4 hỗ trợ **Design Council 2 vòng** (`neonskill run start --council [--security-audit]`). Mọi `worker-start` phải truyền `--model` và `--effort`. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+> Áp dụng 5 tier theo `available ∩ allowed` + **3 mức `Undo Cost:`** (`one-click` miễn Design Council/Carbon, 1 Helium worker; `cleanup` Design Council không Carbon; `no-undo` full Design Council + T5 Security + owner sign-off). **`gemini-4-carbon`** là dao mổ **Tier 5 Security / Adversarial Audit** (`$4/$20`, max `high`, cấm đặt vào Tier 1–3 hoặc non-security fallback/review; non-security single-provider fallback dùng fresh `gemini-4-neon high`). Tier 3 fallback: Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Mọi `worker-start` phải truyền `--model` và `--effort`. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
 **Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Helium + Claude Opus / Codex`):**
 ```markdown

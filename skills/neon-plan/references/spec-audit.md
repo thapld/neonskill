@@ -12,8 +12,8 @@ Pre-implementation cold-read check that catches ambiguity, hidden design gaps, a
   2. **Challenger** (`claude:opus · high`, read-only blind critique) returns numbered `C1..Cn` (`file:line` or concrete failure scenario) + `VERDICT: CONVERGED | CHALLENGE`.
   3. **Round 2 (only on `CHALLENGE`):** Lead responds (`Accept` / `Counter` / `Open Trade-off`) and updates `<SPEC_PATH>` → Challenger confirms `VERDICT: CONVERGED | DISAGREE`.
   4. **Hard cap = 2 rounds:** Any remaining `DISAGREE` or `Open Trade-off` halts immediately (`needs_owner` / `council_disagreement`) and escalates straight to **Gate 1 (`GRILL_QUESTIONS` → Orca Item `Needs you`)**.
-- **Soft Fallback:** If only 1 provider is available/allowed, fall back cleanly to a distinct same-provider frontier specialist (`gemini-4-carbon · high` challenging `gemini-4-neon`, or `claude:fable · high` challenging `claude:opus`), else same model in a fresh adversarial context.
-- **Security-sensitive specs** (`auth`, `billing`, `migrations`, `concurrency`, `crypto`, `multi-tenant`) also engage T5 Security Specialists: **`gemini-4-carbon · high`** (max live effort, never `xhigh`) and **`claude:fable · high–xhigh`**.
+- **Soft Fallback:** If only 1 provider is available/allowed, use **`gemini-4-neon · high`** (or `claude:opus · high`) **in a fresh cold-start context** for non-security specs to save Tier 5 Carbon quota; promote same-provider T5 specialist **`gemini-4-carbon · high`** (or `claude:fable · high`) **ONLY** when `securitySensitive === true` (`no-undo` / security paths).
+- **Security-sensitive / `no-undo` specs** (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes) also engage T5 Security Specialists: **`gemini-4-carbon · high`** (max live effort, never `xhigh`) and **`claude:fable · high–xhigh`**.
 - **Receipt header:** Record `Design Council: converged (...)`, `escalated-to-owner (...)`, or `skipped (reason: ...)` near the top of `<SPEC_PATH>` (checked with a non-breaking warning by `neonskill gate spec`).
 
 ## 2. Fresh-Context Subagent Isolation & Fallback

@@ -2447,21 +2447,76 @@ test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback
   assert.equal(swapped.challenger.model, "gemini-4-neon");
   assert.equal(swapped.crossProvider, true);
 
-  // Soft Fallback (antigravity only) -> Carbon high challenges Neon
+  // Soft Fallback (antigravity only, non-security default) -> fresh Neon high, NO Carbon!
   const agyOnly = resolveDesignCouncil({ catalogs, availableProviders: ["antigravity"] });
   assert.equal(agyOnly.lead.model, "gemini-4-neon");
   assert.equal(agyOnly.challenger.provider, "antigravity");
-  assert.equal(agyOnly.challenger.model, "gemini-4-carbon");
+  assert.equal(agyOnly.challenger.model, "gemini-4-neon");
   assert.equal(agyOnly.challenger.effort, "high");
+  assert.equal(agyOnly.challenger.freshContext, true);
   assert.equal(agyOnly.crossProvider, false);
+  assert.equal(agyOnly.securitySensitive, false);
   assert.ok(agyOnly.fallbackReason);
+  assert.match(agyOnly.fallbackReason, /non-security|quota|fresh/i);
 
-  // Soft Fallback (claude only) -> Fable high challenges Opus
+  // Soft Fallback (antigravity only, securitySensitive: false explicit) -> fresh Neon high, NO Carbon!
+  const agyNonSec = resolveDesignCouncil({
+    catalogs,
+    availableProviders: ["antigravity"],
+    securitySensitive: false,
+  });
+  assert.equal(agyNonSec.lead.model, "gemini-4-neon");
+  assert.equal(agyNonSec.challenger.provider, "antigravity");
+  assert.equal(agyNonSec.challenger.model, "gemini-4-neon");
+  assert.equal(agyNonSec.challenger.effort, "high");
+  assert.equal(agyNonSec.challenger.freshContext, true);
+  assert.equal(agyNonSec.crossProvider, false);
+  assert.ok(agyNonSec.fallbackReason);
+
+  // Soft Fallback (antigravity only, securitySensitive: true) -> Carbon high challenges Neon
+  const agySec = resolveDesignCouncil({
+    catalogs,
+    availableProviders: ["antigravity"],
+    securitySensitive: true,
+  });
+  assert.equal(agySec.lead.model, "gemini-4-neon");
+  assert.equal(agySec.challenger.provider, "antigravity");
+  assert.equal(agySec.challenger.model, "gemini-4-carbon");
+  assert.equal(agySec.challenger.effort, "high");
+  assert.equal(agySec.challenger.freshContext, true);
+  assert.equal(agySec.crossProvider, false);
+  assert.ok(agySec.fallbackReason);
+
+  // Soft Fallback (antigravity only, securitySensitive: true, Carbon unavailable) -> fresh Neon high
+  const agySecNoCarbon = resolveDesignCouncil({
+    catalogs: { antigravity: [{ id: "gemini-4-neon", isDefault: true }] },
+    availableProviders: ["antigravity"],
+    securitySensitive: true,
+  });
+  assert.equal(agySecNoCarbon.challenger.model, "gemini-4-neon");
+  assert.equal(agySecNoCarbon.challenger.freshContext, true);
+
+  // Soft Fallback (claude only, non-security default) -> fresh Opus high, NO Fable!
   const claudeOnly = resolveDesignCouncil({ catalogs, availableProviders: ["claude"] });
   assert.equal(claudeOnly.lead.model, "claude-opus-5-6");
-  assert.equal(claudeOnly.challenger.model, "claude-fable-5-2");
+  assert.equal(claudeOnly.challenger.model, "claude-opus-5-6");
   assert.equal(claudeOnly.challenger.effort, "high");
+  assert.equal(claudeOnly.challenger.freshContext, true);
   assert.equal(claudeOnly.crossProvider, false);
+  assert.ok(claudeOnly.fallbackReason);
+
+  // Soft Fallback (claude only, securitySensitive: true) -> Fable high challenges Opus
+  const claudeSec = resolveDesignCouncil({
+    catalogs,
+    availableProviders: ["claude"],
+    securitySensitive: true,
+  });
+  assert.equal(claudeSec.lead.model, "claude-opus-5-6");
+  assert.equal(claudeSec.challenger.model, "claude-fable-5-2");
+  assert.equal(claudeSec.challenger.effort, "high");
+  assert.equal(claudeSec.challenger.freshContext, true);
+  assert.equal(claudeSec.crossProvider, false);
+  assert.ok(claudeSec.fallbackReason);
 
   // Soft Fallback (single model allowed) -> same model fresh context
   const singleModel = resolveDesignCouncil({

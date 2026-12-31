@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.2.1 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.2.3 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -48,7 +48,7 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing
 - For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Claude (`opus`/`sonnet`/`fable`/`haiku`) or Codex when Antigravity quota is exhausted.
 ```
 
-> **Ghi chú `v3.2.0`:** **`gemini-4-carbon`** chỉ dùng ở **Tier 5 Security / Adversarial Audit** (max effort `high`, không hỗ trợ `xhigh`) cùng `claude:fable`. **Tier 4 Design Council** (`neonskill run start --council [--security-audit]`) chạy tối đa 2 vòng chéo model (`Neon high` draft → `Claude Opus high` critique `C1..Cn` → rebuttal → `CONVERGED`/`DISAGREE`), quá 2 vòng dừng `needs_owner` / `council_disagreement` để chủ dự án chốt ở Gate 1. **`gemini-helium`** tiếp tục là model Gemini chính cho Tier 1–3.
+> **Ghi chú `v3.2.3`:** **`gemini-4-carbon`** là dao mổ chuyên biệt cho **Tier 5 Security / Adversarial Audit** (`$4/$20`, max effort `high`, không hỗ trợ `xhigh`) cùng `claude:fable` — **chỉ** dùng cho `no-undo`/security (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes). Với spec non-security khi fallback 1 provider, **Tier 4 Design Council** dùng fresh **`gemini-4-neon (high)`** / **`claude:opus (high)`** thay vì Carbon/Fable. Header tùy chọn **`Undo Cost: one-click | cleanup | no-undo`** trong `SPEC.md`: `one-click` miễn cảnh báo thiếu `Design Council:` (1 Helium worker + test, không swarm/Carbon), `cleanup` giữ cảnh báo chuẩn (không Carbon), `no-undo` cảnh báo yêu cầu Design Council + T5 Security + owner sign-off nếu thiếu/`skipped`. **`gemini-helium`** tiếp tục là model Gemini chính cho Tier 1–3.
 
 ### 1.3 Các Artifact cốt lõi & Vòng đời
 
@@ -289,7 +289,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
   - Loại trừ (không stage) `.scratch/`, xóa `HANDOFF.md`, `REVIEW.md`, root `SPEC.md` cũ (giữ `docs/specs/<slug>/{SPEC,MAP,SPEC_AUDIT}.md` nếu repo version specs; chỉ xóa file nháp ngoài `.scratch/specs/` sau khi xác nhận), dọn mọi file stray ngoài allowlist.
   - Cập nhật `README.md` (nếu setup/CLI/API đổi) + **3-line entry trong `CHANGELOG.md`** (hoặc đưa vào PR body nếu repo không có `CHANGELOG.md`), kiểm tra UI strings.
   - Stage từng path cụ thể (**cấm `git add .` / `-A`**), dùng `git commit -F <file>` & `gh pr create --draft --body-file <file>` (**cấm heredoc `<<`/`<<<`**).
-  - PR body bắt buộc có: **Merge-Danger Call** (`One-way door` vs `Two-way door` + blast radius), **`What I didn't touch & why`**, pasted test output, 3-line changelog.
+  - PR body bắt buộc có: **Merge-Danger Call** theo 3 mức Undo-Cost (`One-click undo` / `Cleanup undo` / `No undo` + blast radius), **`What I didn't touch & why`**, pasted test output, 3-line changelog.
   - Tự link PR vào T3 Code (`link_pull_request`) hoặc Orca (`orca worktree set --pr` / `orca reference add`).
   - **Thu hoạch `LESSON:` / `RATCHET:` không plugin (`v2.17.0` / `v3.0.1` / `v3.1.2`):** Trước commit/Draft PR, kiểm tra `REVIEW.md`: bỏ qua nếu thiếu bằng chứng hoặc đã được chặn bằng check tự động mới. **1st hit** (chưa có check tự động): append 1 dòng `- YYYY-MM-DD: <cue> -> <lesson> (evidence: <file:line or check>)` (`≤ 160` ký tự) vào `docs/LESSONS.md` (hard cap `≤ 25 dòng / ≤ 4 KB`, FIFO xoay vòng). **2nd hit** (lặp rule trong `docs/LESSONS.md`/`AGENTS.md` hoặc review phát `RATCHET:`): tốt nghiệp thành ~1s test/lint/baseline-ratchet check và **xóa dòng prose** (nếu ngoài `Files Touched` thì ghi `Follow-up`, cấm nhân bản prose). `neonskill gate spec` phát warning không chặn khi `<cue>` trùng hoặc thiếu `→`/evidence.
   - Cuối lượt xuất tùy chọn **`IMPROVE`** (nếu lỗi mang tính cơ học → đề xuất **1 deterministic check** như lint/pre-commit/CI thay vì nhồi thêm chữ vào `AGENTS.md`; chỉ nhắc `team/failures.jsonl` khi `neon-eval` harness đang bật, hoặc `/learn` cho thói quen xuyên dự án), **`ITERATE`** (tối đa 3 ý tưởng v2) và prompt `neon-merge`.

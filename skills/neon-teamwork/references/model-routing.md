@@ -2,9 +2,17 @@
 
 Choose the tier by task, then intersect live capabilities with the repository's `AGENTS.md` `Allowed Models`. Run `neonskill routing check` (or `orca agent models --agent <id>`) to verify live latest-in-family models before dispatching. If no eligible combination remains, stop and ask which provider and model to authorize.
 
-> **Latest-in-Family & Specialist Role Rule (v3.2.0):**
+> **Latest-in-Family & Specialist Role Rule (v3.2.3):**
 > - Always use the **latest live version** within the chosen model family (`neonskill routing check` or `orca agent models --agent <id>`). **NEVER** invoke superseded older versions (e.g., `claude-opus-4-6`, `claude-opus-5-5`, `gpt-5.6-*`, or deprecated `gemini-4-hydrogen`) when a newer release in the same family is live.
-> - **`gemini-4-carbon` is Google's Tier 5 Security / Adversarial Audit specialist** (equivalent to `claude:fable`). Its live max effort on Antigravity is **`high`** (it does **NOT** support `xhigh`). **NEVER** place `gemini-4-carbon` (or `gemini-4-neon`) in Tiers 1–3 coding or light-ops fallback chains, and **do NOT** use Carbon as a routine Tier 4 general fallback.
+> - **Carbon Cost & Scalpel Rule (`gemini-4-carbon`):** `gemini-4-carbon` is strictly a **Tier 5 Security / Adversarial Audit scalpel** (`$4/$20`, 33% more expensive than Neon; max live effort **`high`**, **NEVER** `xhigh`). Invoke it **ONLY** for `no-undo` / security-sensitive paths (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes). **NEVER** place `gemini-4-carbon` (or `gemini-4-neon`) in Tiers 1–3, and **NEVER** use Carbon as a routine challenger/reviewer on non-security work. On non-security single-provider Design Council fallback, use fresh **`gemini-4-neon (high)`** instead of Carbon.
+
+## 3-Level Undo-Cost Gate Table (v3.2.3)
+
+| Undo Cost (`SPEC.md` header) | Examples | Routing & Gates |
+| --- | --- | --- |
+| **`one-click`** *(reversible in 1 revert)* | Docs, tests, isolated 1–2 file UI/function polish, reversible config | Skip Design Council (`Design Council: skipped (one-click undo)` — warning waived by `gate spec`), **skip Carbon**, 1 `gemini-helium` (`low`/`medium`) worker + deterministic tests. No multi-worker `/swarm`. |
+| **`cleanup`** *(revert needs follow-up cleanup)* | Shared helpers, multi-file features, non-breaking APIs/refactors | Standard T4 Design Council (**no Carbon**; single-provider fallback uses fresh `gemini-4-neon high` / `claude:opus high`) + Tier 3 `gemini-helium` (`medium`, `high` only when hard) + 1 independent reviewer. |
+| **`no-undo`** *(irreversible / high blast radius)* | DB migrations, destructive deletes, payments/billing/wallet, auth/security/crypto/multi-tenant, deploys | Full T4 Design Council + **T5 Security Specialist** (`gemini-4-carbon · high` or `claude:fable · high–xhigh`) + explicit owner sign-off before shipping (`gate spec` emits non-breaking warning if Council is missing or `skipped`). |
 
 | Tier and work | Gemini (`--agent antigravity`) | Claude (`--agent claude`) | Codex (`--agent codex`) |
 | --- | --- | --- | --- |
@@ -24,7 +32,7 @@ Choose the tier by task, then intersect live capabilities with the repository's 
 
 No single frontier model designs perfectly alone. For non-trivial architecture/feature specs (`neonskill run start --council` or `neon-plan` Step 5.5):
 - **Lead:** `antigravity:gemini-4-neon · high` (fallback `claude:opus · high` → Codex `sol`/latest `high`).
-- **Challenger (blind read-only critique):** `claude:opus · high` (strictly prefers a different provider than Lead; Soft Fallback to distinct same-provider specialist `gemini-4-carbon · high` / `claude:fable · high`, else same model in a fresh adversarial context).
+- **Challenger (blind read-only critique):** `claude:opus · high` (strictly prefers a different provider than Lead). On single-provider fallback: use **`gemini-4-neon · high` (or `claude:opus · high`) in a fresh cold-start context** for non-security work to conserve Tier 5 quota; promote **`gemini-4-carbon · high`** (or `claude:fable · high`) as same-provider challenger **ONLY** when `securitySensitive === true` (`no-undo` / security paths).
 - **Round 1:** Lead drafts/refines `SPEC.md` → Challenger emits numbered `C1..Cn` (`file:line` or concrete failure scenario) + `VERDICT: CONVERGED | CHALLENGE`.
 - **Round 2 (only on `CHALLENGE`):** Lead responds (`Accept` / `Counter` / `Open Trade-off`) and updates `SPEC.md` → Challenger confirms `VERDICT: CONVERGED | DISAGREE`.
 - **Hard cap = 2 rounds.** Unresolved disagreements or `Open Trade-off` items after Round 2 STOP immediately (`needs_owner` / `council_disagreement`) and escalate to **Gate 1 (`GRILL_QUESTIONS` / Orca Item `Needs you`)**.

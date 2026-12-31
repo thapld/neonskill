@@ -2721,3 +2721,146 @@ test("N1 (Neon R3): single undated pure-prose ## ADR with 0 bullets stays 1 head
     assert.equal(fs.readFileSync(decPath, "utf8"), doc);
   });
 });
+
+test("v3.2.3 gate spec: Undo Cost header parsing and non-breaking policy interactions", () => {
+  makeTempRepo((repo) => {
+    const baseBody = (extraHeader = "") => `# SPEC — Undo Cost Demo
+
+**Grill Status:** Completed (2 questions answered)
+${extraHeader}
+## Goal
+Verify 3-tier undo-cost routing metadata.
+
+## Files Touched
+- \`src/demo.mjs\` — Create
+
+## Test Plan
+Run \`node -e "process.exit(0)"\`.
+`;
+
+    // Omitted Undo Cost -> backwards-compatible, undoCost: null, normal missing Design Council warning
+    const omittedRel = writeSpec(repo, "docs/specs/u-omitted/SPEC.md", baseBody());
+    const omitted = validateSpec(repo, omittedRel);
+    assert.equal(omitted.ok, true);
+    assert.equal(omitted.undoCost, null);
+    assert.ok(omitted.warnings.some((w) => /Design Council:/i.test(w)));
+    assert.equal(omitted.warnings.some((w) => /Undo Cost/i.test(w)), false);
+
+    // one-click (and aliases) waives missing Design Council warning
+    for (const rawHeader of [
+      "**Undo Cost:** one-click",
+      "Undo Cost: `one-click`",
+      "- **Undo Cost:** one-click undo (docs only)",
+      "Undo Cost: one_click — reversible polish",
+    ]) {
+      const rel = writeSpec(repo, "docs/specs/u-one-click/SPEC.md", baseBody(rawHeader + "\n"));
+      const res = validateSpec(repo, rel);
+      assert.equal(res.ok, true, `${rawHeader}: ${res.errors.join("\n")}`);
+      assert.equal(res.undoCost, "one-click", rawHeader);
+      assert.equal(
+        res.warnings.some((w) => /Design Council/i.test(w)),
+        false,
+        `${rawHeader} must waive missing Design Council warning, got: ${JSON.stringify(res.warnings)}`
+      );
+      assert.equal(res.warnings.some((w) => /Undo Cost/i.test(w)), false);
+    }
+
+    // cleanup keeps normal missing Design Council warning
+    for (const rawHeader of [
+      "Undo Cost: cleanup",
+      "**Undo Cost:** `Cleanup Undo` (shared helper)",
+    ]) {
+      const rel = writeSpec(repo, "docs/specs/u-cleanup/SPEC.md", baseBody(rawHeader + "\n"));
+      const res = validateSpec(repo, rel);
+      assert.equal(res.ok, true);
+      assert.equal(res.undoCost, "cleanup");
+      assert.ok(
+        res.warnings.some((w) => /missing a 'Design Council:' header/i.test(w)),
+        `${rawHeader} must keep missing Design Council warning`
+      );
+    }
+
+    // no-undo with missing Design Council emits non-breaking T5 Security + owner sign-off warning
+    for (const rawHeader of [
+      "Undo Cost: no-undo",
+      "**Undo Cost:** `no undo` — DB migration",
+      "- Undo Cost: no_undo (billing schema)",
+    ]) {
+      const rel = writeSpec(repo, "docs/specs/u-no-undo-miss/SPEC.md", baseBody(rawHeader + "\n"));
+      const res = validateSpec(repo, rel);
+      assert.equal(res.ok, true);
+      assert.equal(res.undoCost, "no-undo");
+      assert.ok(
+        res.warnings.some(
+          (w) =>
+            /no-undo/i.test(w) &&
+            /Design Council/i.test(w) &&
+            /gemini-4-carbon/i.test(w) &&
+            /claude:fable/i.test(w) &&
+            /owner sign-off/i.test(w)
+        ),
+        `${rawHeader} must emit no-undo T5 warning, got: ${JSON.stringify(res.warnings)}`
+      );
+      assert.equal(
+        res.warnings.filter((w) => /Design Council/i.test(w)).length,
+        1,
+        "must not emit duplicate Design Council warnings for no-undo"
+      );
+    }
+
+    // no-undo with skipped Design Council emits the no-undo warning
+    const noUndoSkippedRel = writeSpec(
+      repo,
+      "docs/specs/u-no-undo-skip/SPEC.md",
+      baseBody("**Undo Cost:** no-undo\n**Design Council:** skipped (tried to skip)\n")
+    );
+    const noUndoSkipped = validateSpec(repo, noUndoSkippedRel);
+    assert.equal(noUndoSkipped.ok, true);
+    assert.equal(noUndoSkipped.undoCost, "no-undo");
+    assert.ok(
+      noUndoSkipped.warnings.some((w) => /no-undo/i.test(w) && /owner sign-off/i.test(w))
+    );
+
+    // no-undo with converged Design Council emits zero no-undo warnings
+    const noUndoConvRel = writeSpec(
+      repo,
+      "docs/specs/u-no-undo-conv/SPEC.md",
+      baseBody("**Undo Cost:** no-undo\n**Design Council:** converged (2 rounds, Neon high + Opus high)\n")
+    );
+    const noUndoConv = validateSpec(repo, noUndoConvRel);
+    assert.equal(noUndoConv.ok, true);
+    assert.equal(noUndoConv.undoCost, "no-undo");
+    assert.equal(noUndoConv.warnings.some((w) => /no-undo|Undo Cost|Design Council/i.test(w)), false);
+
+    // Unrecognized Undo Cost emits non-breaking warning listing all 3 valid levels
+    for (const rawHeader of ["Undo Cost: bogus", "Undo Cost: one-click banana", "Undo Cost:"]) {
+      const rel = writeSpec(repo, "docs/specs/u-invalid/SPEC.md", baseBody(rawHeader + "\n"));
+      const res = validateSpec(repo, rel);
+      assert.equal(res.ok, true);
+      assert.equal(res.undoCost, null);
+      assert.ok(
+        res.warnings.some(
+          (w) =>
+            /Undo Cost/i.test(w) &&
+            /one-click/i.test(w) &&
+            /cleanup/i.test(w) &&
+            /no-undo/i.test(w)
+        ),
+        `${rawHeader} must emit invalid Undo Cost warning, got: ${JSON.stringify(res.warnings)}`
+      );
+    }
+
+    // CLI gate spec --json exposes undoCost cleanly
+    const cliRel = writeSpec(repo, "docs/specs/u-cli/SPEC.md", baseBody("**Undo Cost:** one-click\n"));
+    const cliRes = spawnSync(
+      process.execPath,
+      [CLI_PATH, "gate", "spec", "--repo", repo, "--spec", cliRel, "--json"],
+      { encoding: "utf8" }
+    );
+    assert.equal(cliRes.status, 0, cliRes.stderr);
+    const parsed = JSON.parse(cliRes.stdout);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.undoCost, "one-click");
+    assert.equal(parsed.warnings.length, 0);
+  });
+});
