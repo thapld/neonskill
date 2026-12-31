@@ -381,3 +381,209 @@ test("CLI gate meditate handles --repo, --json, --strict, help, and invalid args
     assert.match(subHelp.stdout, /--strict/);
   });
 });
+
+test("F1: checkStalePaths never acts as an outside-repo symlink existence oracle", () => {
+  withTempRepo((repo) => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "neonskill-f1-"));
+    try {
+      fs.writeFileSync(path.join(outsideDir, "secret.txt"), "top secret", "utf8");
+      fs.mkdirSync(path.join(repo, "lib"), { recursive: true });
+      fs.symlinkSync(outsideDir, path.join(repo, "lib", "extdir"));
+      fs.symlinkSync(path.join(outsideDir, "secret.txt"), path.join(repo, "lib", "extfile.txt"));
+      fs.symlinkSync(path.join(outsideDir, "missing-outside.txt"), path.join(repo, "lib", "extmissing.txt"));
+      // Chained internal -> external missing target must also be skipped without oracle
+      fs.symlinkSync(path.join(repo, "lib", "extmissing.txt"), path.join(repo, "lib", "chain-ext.txt"));
+      // Truly internal dangling symlink (relative and canonical realRoot target) SHOULD be reported
+      const realRepo = fs.realpathSync(repo);
+      fs.symlinkSync(path.join(realRepo, "lib", "nope-internal.mjs"), path.join(repo, "lib", "dangling-internal.mjs"));
+      fs.symlinkSync("nope-rel.mjs", path.join(repo, "lib", "dangling-rel.mjs"));
+
+      writeFile(
+        repo,
+        "AGENTS.md",
+        [
+          "# AGENTS",
+          "- `lib/extdir/secret.txt`",
+          "- `lib/extdir/does-not-exist.txt`",
+          "- `lib/extfile.txt`",
+          "- `lib/extmissing.txt`",
+          "- `lib/chain-ext.txt`",
+          "- `lib/dangling-internal.mjs`",
+          "- `lib/dangling-rel.mjs`",
+        ].join("\n") + "\n"
+      );
+
+      const res = runGateMeditate(repo);
+      const stale = res.findings.filter((f) => f.code === "stale_path").map((f) => f.value);
+      assert.deepEqual(stale.sort(), ["lib/dangling-internal.mjs", "lib/dangling-rel.mjs"]);
+      for (const f of res.findings.filter((x) => x.code === "stale_path")) {
+        assert.match(f.message, /dangling symlink/i);
+      }
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+});
+
+test("F2: fenced code blocks in docs/LESSONS.md are ignored for bullet count and duplicate cues", () => {
+  withTempRepo((repo) => {
+    const fencedBacktick = Array.from({ length: 30 }, (_, i) => `- FencedCue → Fenced lesson ${i} (evidence: a.mjs:${i + 1})`).join("\n");
+    const fencedTilde = Array.from({ length: 5 }, (_, i) => `- TildeCue → Tilde lesson ${i} (evidence: b.mjs:${i + 1})`).join("\n");
+    writeFile(
+      repo,
+      "docs/LESSONS.md",
+      [
+        "# LESSONS",
+        "",
+        "- RealCue → keep real lesson active (evidence: `lib/a.mjs:1`)",
+        "```md",
+        fencedBacktick,
+        "```",
+        "~~~md",
+        fencedTilde,
+        "~~~",
+      ].join("\n") + "\n"
+    );
+
+    const res = runGateMeditate(repo);
+    assert.equal(res.budgets["docs/LESSONS.md"].activeBullets, 1);
+    assert.equal(res.findings.filter((f) => f.code === "budget_warning" && f.file === "docs/LESSONS.md").length, 0);
+    assert.equal(res.findings.filter((f) => f.code === "ratchet_candidate").length, 0);
+  });
+});
+
+test("F3: prohibitive/deprecation lines (including README Allowed Models) do not trigger stale_model", () => {
+  withTempRepo((repo) => {
+    const readmePath = path.resolve(__dirname, "..", "README.md");
+    const readme = fs.readFileSync(readmePath, "utf8");
+    const snippetMatch = readme.match(/```markdown\s*(## Allowed Models[\s\S]*?)```/);
+    assert.ok(snippetMatch, "expected Allowed Models snippet in README.md");
+
+    writeFile(
+      repo,
+      "AGENTS.md",
+      [
+        "# AGENTS",
+        "",
+        snippetMatch[1].trim(),
+        "",
+        "- claude-sonnet-5-5 is deprecated; use sonnet instead.",
+        "- Avoid `gpt-5.6` and do not use `gemini-4-hydrogen`.",
+      ].join("\n") + "\n"
+    );
+    const cleanRes = runGateMeditate(repo);
+    assert.equal(cleanRes.findings.filter((f) => f.code === "stale_model").length, 0);
+    assert.equal(cleanRes.status, "clean");
+    assert.equal(cleanRes.earlyExit, true);
+
+    // Positive/active pinning MUST still be caught, even alongside a prohibitive clause
+    writeFile(
+      repo,
+      "AGENTS.md",
+      [
+        "# AGENTS",
+        "- Use claude-opus-4-6 for reviews",
+        "- Use opus-5-5; never use sonnet-5-5",
+      ].join("\n") + "\n"
+    );
+    const positiveRes = runGateMeditate(repo);
+    assert.deepEqual(
+      positiveRes.findings.filter((f) => f.code === "stale_model").map((f) => f.value).sort(),
+      ["opus-4-6", "opus-5-5"]
+    );
+  });
+});
+
+test("F4: readSafeRepoFile handles unreadable files (EACCES) without crashing", () => {
+  withTempRepo((repo) => {
+    const memPath = writeFile(repo, "MEMORY.md", "# MEMORY\nsecret\n");
+    writeFile(repo, "AGENTS.md", "# AGENTS\n\nClean.\n");
+    fs.chmodSync(memPath, 0o000);
+    try {
+      // Skip assertion if running as root where mode 000 is still readable
+      let readableAsRoot = false;
+      try {
+        fs.readFileSync(memPath, "utf8");
+        readableAsRoot = true;
+      } catch {
+        readableAsRoot = false;
+      }
+      if (!readableAsRoot) {
+        const res = runGateMeditate(repo);
+        assert.equal(res.ok, true);
+        assert.ok(Array.isArray(res.unreadableFiles));
+        assert.ok(res.unreadableFiles.some((u) => (typeof u === "string" ? u : u.file) === "MEMORY.md"));
+
+        const cliRes = runCli(["gate", "meditate", "--repo", repo, "--json"]);
+        assert.equal(cliRes.status, 0, cliRes.stderr);
+        const parsed = JSON.parse(cliRes.stdout);
+        assert.equal(parsed.ok, true);
+        assert.ok(parsed.unreadableFiles.some((u) => (typeof u === "string" ? u : u.file) === "MEMORY.md"));
+      }
+    } finally {
+      fs.chmodSync(memPath, 0o644);
+    }
+  });
+});
+
+test("F5: extractCandidateRepoPath skips domains/frameworks/version tags and catches :start-end ranges", () => {
+  withTempRepo((repo) => {
+    writeFile(
+      repo,
+      "AGENTS.md",
+      [
+        "# AGENTS",
+        "Skip domains: `github.com/org/repo.git`, `docs.example.com/guide.md`, `example.com/api.json`.",
+        "Skip frameworks: `Node.js/Express.js`, `Next.js/React.js`.",
+        "Skip version tag: `tags/v1.0.alpha`.",
+        "Catch range: `lib/range-missing.mjs:10-20`.",
+      ].join("\n") + "\n"
+    );
+
+    const res = runGateMeditate(repo);
+    assert.deepEqual(
+      res.findings.filter((f) => f.code === "stale_path").map((f) => f.value),
+      ["lib/range-missing.mjs"]
+    );
+  });
+});
+
+test("F6: checkLessonsRatchet detects explicit recurrence cues on single bullets", () => {
+  withTempRepo((repo) => {
+    writeFile(
+      repo,
+      "docs/LESSONS.md",
+      [
+        "# LESSONS",
+        "- Retry timeout → broke again when jitter was 0 (2nd hit, evidence: lib/retry.mjs:12)",
+        "- Cache invalidation → repeat failure after restart (evidence: lib/cache.mjs:44)",
+        "- Fresh single lesson → always pass explicit encoding (evidence: lib/io.mjs:9)",
+      ].join("\n") + "\n"
+    );
+
+    const res = runGateMeditate(repo);
+    const ratchet = res.findings.filter((f) => f.code === "ratchet_candidate");
+    assert.deepEqual(ratchet.map((f) => f.line).sort((a, b) => a - b), [2, 3]);
+  });
+});
+
+test("F8: soft-budget warnings enforce DECISIONS_WARN_LINES (60) and AGENTS_WARN_BYTES (8 KB)", () => {
+  withTempRepo((repo) => {
+    writeFile(
+      repo,
+      "DECISIONS.md",
+      Array.from({ length: 65 }, (_, i) => `- 2027-01-01: d${i}`).join("\n") + "\n"
+    );
+    writeFile(
+      repo,
+      "AGENTS.md",
+      Array.from({ length: 40 }, (_, i) => `Rule ${i}: ${"x".repeat(230)}`).join("\n") + "\n"
+    );
+
+    const res = runGateMeditate(repo);
+    assert.ok(res.findings.some((f) => f.file === "DECISIONS.md" && f.code === "budget_warning"));
+    assert.ok(res.findings.some((f) => f.file === "AGENTS.md" && f.code === "budget_warning"));
+    assert.equal(res.budgets["DECISIONS.md"].status, "warn");
+    assert.equal(res.budgets["AGENTS.md"].status, "warn");
+  });
+});

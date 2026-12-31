@@ -29,7 +29,7 @@ neonskill gate meditate --repo . --json
 neonskill gate meditate --repo . --strict   # exit 2 on hard budget breaches
 ```
 
-The scanner checks budgets (`AGENTS.md` `> 60` warn / `> 80` hard, `DECISIONS.md` `> 15 KB` warn / `> 20 KB` hard, `docs/LESSONS.md` `> 25` active bullets or `> 4 KB`, `HANDOFF.md` `> 10 KB` or `> 14` days stale), dead backticked repo paths (`stale_path`), repeated/near-duplicate lessons (`ratchet_candidate`), legacy pinned models (`stale_model`, skipping historical `DECISIONS.md`), and duplicate steering (`NEON.md` + `AGENTS.md`).
+The scanner checks budgets (`AGENTS.md` `> 60` lines or `> 8 KB` warn / `> 80` lines hard, `DECISIONS.md` `> 15 KB` or `> 60` lines warn / `> 20 KB` hard, `docs/LESSONS.md` `> 25` active bullets or `> 4 KB`, `HANDOFF.md` `> 10 KB` or `> 14` days stale), dead backticked repo paths (`stale_path`), repeated/near-duplicate or recurring lessons (`ratchet_candidate`), legacy pinned models (`stale_model`, skipping prohibitive/deprecation lines and historical `DECISIONS.md`), and duplicate steering (`NEON.md` + `AGENTS.md`).
 
 ## Early-Exit Gate
 

@@ -1,4 +1,4 @@
-# `neonskill` v3.2.3 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v3.2.4 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
