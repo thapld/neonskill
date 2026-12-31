@@ -104,7 +104,7 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 
 | Gặp tình huống gì? | Gọi ngay | Model & Thinking khuyến nghị |
 | :--- | :--- | :--- |
-| Repo cũ bừa bộn rác agent, `PLAN`/`NOTES` rải rác, nhiều steering file chồng chéo | `/neon-cleanup` | Tier 2 · Helium medium |
+| Repo cũ bừa bộn rác agent, `PLAN`/`NOTES` rải rác, nhiều steering file chồng chéo, hoặc audit định kỳ bộ nhớ/bài học/skill (**Meditate**) | `/neon-cleanup` | Tier 2 · Helium medium |
 | Repo mới hoặc cần chuẩn hóa/nâng cấp `AGENTS.md` + `DECISIONS.md` | `/neon-init` | Tier 2 · Helium medium |
 | Cần thiết kế tính năng, sửa kiến trúc, hoặc ép Discovery Map (`Fog of war`) trước khi code | `/neon-plan` *(+ `/grill-me`)* | Tier 1 Scout → Tier 4 Planner |
 | Thực thi 1 slice tuần tự trong worktree (`+ /goal` nếu slice dài) | `neon-slice` *(hoặc `/goal`)* | Tier 3 · Helium medium/high |
@@ -167,6 +167,7 @@ neonskill/
 │   ├── spec-parser.mjs
 │   ├── review-parser.mjs
 │   ├── gate.mjs
+│   ├── meditate.mjs
 │   ├── routing.mjs
 │   ├── drivers.mjs
 │   └── runner.mjs
@@ -189,12 +190,14 @@ neonskill/
 ├── tests/
 │   ├── cli.test.mjs
 │   ├── gate.test.mjs
+│   ├── meditate.test.mjs
 │   ├── runner.test.mjs
 │   ├── skill-lint.mjs
 │   └── test_eval_scripts.py
 └── skills/
     ├── neon-cleanup/
     │   ├── SKILL.md
+    │   ├── references/meditate.md
     │   └── scripts/audit-clutter.sh
     ├── neon-init/SKILL.md
     ├── neon-plan/

@@ -25,3 +25,13 @@ Declutter an existing or messy repository before standardizing it with `neon-ini
 4. **Standardize & Lock Hygiene**:
    - Hand off to `neon-init` to finalize a concise static `AGENTS.md` (including **Test & Scratch Hygiene**), `DECISIONS.md`, `.gitignore` (`HANDOFF.md`, `SPEC.md` if unversioned, log/scratch patterns, plus `results.tsv` / `strategy.md` / `run.log` / `.eval.sha256` when `neon-eval` Autoresearch is opted in), and a deterministic pre-commit or CI directory-allowlist check so clutter does not return.
    - Optionally note `improve-codebase-architecture` if deeper code/module refactoring beyond workspace, doc, and steering hygiene is also desired.
+
+## Meditate Mode (Memory, Lessons & Skill Hygiene)
+
+Run periodically (every 2–4 weeks), after major milestones, or when asked to **"meditate"** / audit steering, memory, lessons, and local skills — follow [references/meditate.md](references/meditate.md) for the full procedure.
+
+- **Pre-Scan first (0 tokens, read-only):** Run `neonskill gate meditate --repo .` (optional `--json` / `--strict`).
+- **Early-Exit Gate:** If `< 3` actionable findings, `0` contradictions, and `0` hard-stop budget breaches, report clean and stop without editing files.
+- **4 Lenses:** (a) **Prune** stale refs/expired `HANDOFF.md`/superseded decisions, (b) **Merge/Condense** duplicates across `AGENTS.md`, `DECISIONS.md`, `docs/LESSONS.md`, `MEMORY.md`, and `.agents/skills/`, (c) **Contradiction Audit** (escalate to owner — never auto-resolve), (d) **Ratchet Graduation** (turn repeated or `≤ 1s`-enforceable lessons into tests/lint/hooks and delete prose).
+- **Same Safety Discipline:** Keep **read-only audit → 3-bucket approval gate → checkpointed execution & verification** — **never** apply silent edits.
+- **Report:** End with the Meditate Summary (`Pruned`, `Merged/Condensed`, `Contradictions Resolved`, `Graduated to Ratchet`, `Lines/Bytes Saved`).

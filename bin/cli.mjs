@@ -11,6 +11,7 @@ import {
   runGateShip,
   runGateSpec,
 } from "../lib/gate.mjs";
+import { formatMeditateReport, runGateMeditate } from "../lib/meditate.mjs";
 import { buildLiveRoutingReport } from "../lib/routing.mjs";
 import { getRunStatus, resumeRun, startRun } from "../lib/runner.mjs";
 
@@ -93,6 +94,8 @@ Deterministic Gates (v3.0.0+):
   neonskill gate ship [--spec <p>] [--execute] [--json]
                                                     Verify receipt/REVIEW.md/temp files & generate Draft PR body (--execute pushes/creates PR)
   neonskill gate install-hooks [--force] [--json]   Install managed .git/hooks/pre-push gate (backs up existing hook on --force)
+  neonskill gate meditate [--repo <dir>] [--strict] [--json]
+                                                    Read-only zero-token hygiene pre-scanner (AGENTS/DECISIONS/LESSONS/HANDOFF/MEMORY/skills)
 
 Orchestration Runner (v3.0.0+):
   neonskill run start --goal "<g>" [--driver direct|orca] [--spec <p>] [--council] [--security-audit (implies --council)] [--dry-run] [--json]
@@ -651,6 +654,7 @@ function printGateUsage(sub = null) {
     diff: `Usage:\n  neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
     ship: `Usage:\n  neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]`,
     "install-hooks": `Usage:\n  neonskill gate install-hooks [--repo <dir>] [--force] [--json]`,
+    meditate: `Usage:\n  neonskill gate meditate [--repo <dir>] [--strict] [--json]`,
   };
   if (sub && bySub[sub]) {
     console.log(bySub[sub]);
@@ -662,7 +666,8 @@ function printGateUsage(sub = null) {
   neonskill gate archive-decisions [--repo <dir>] [--max-bytes <n>] [--keep-entries <n>] [--dry-run] [--json]
   neonskill gate diff [--spec <path>] [--repo <dir>] [--base <branch>] [--format] [--no-test] [--test] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
   neonskill gate ship [--spec <path>] [--repo <dir>] [--base <branch>] [--title <title>] [--execute] [--test-cmd <cmd>] [--format-cmd <cmd>] [--lint-cmd <cmd>] [--json]
-  neonskill gate install-hooks [--repo <dir>] [--force] [--json]`
+  neonskill gate install-hooks [--repo <dir>] [--force] [--json]
+  neonskill gate meditate [--repo <dir>] [--strict] [--json]`
   );
 }
 
@@ -672,6 +677,7 @@ const ALLOWED_GATE_FLAGS = {
   diff: new Set(["--repo", "--json", "--spec", "--base", "--format", "--test", "--no-test", "--test-cmd", "--format-cmd", "--lint-cmd"]),
   ship: new Set(["--repo", "--json", "--spec", "--base", "--title", "--execute", "--test-cmd", "--format-cmd", "--lint-cmd"]),
   "install-hooks": new Set(["--repo", "--json", "--force"]),
+  meditate: new Set(["--repo", "--json", "--strict"]),
 };
 
 function assertGateFlagAllowed(sub, flagName) {
@@ -701,7 +707,7 @@ function handleGateCommand(args) {
   }
   if (!ALLOWED_GATE_FLAGS[sub]) {
     throw new Error(
-      `Unknown gate subcommand "${sub}". Use: spec | archive-decisions | diff | ship | install-hooks.`
+      `Unknown gate subcommand "${sub}". Use: spec | archive-decisions | diff | ship | install-hooks | meditate.`
     );
   }
 
@@ -715,6 +721,7 @@ function handleGateCommand(args) {
   let force = false;
   let autoArchive = false;
   let dryRun = false;
+  let strict = false;
   let maxBytes = undefined;
   let keepEntries = undefined;
   let title = null;
@@ -746,6 +753,9 @@ function handleGateCommand(args) {
     } else if (arg === "--dry-run") {
       assertGateFlagAllowed(sub, "--dry-run");
       dryRun = true;
+    } else if (arg === "--strict") {
+      assertGateFlagAllowed(sub, "--strict");
+      strict = true;
     } else if (arg === "--max-bytes" || arg.startsWith("--max-bytes=")) {
       assertGateFlagAllowed(sub, "--max-bytes");
       const r = readFlagValue(args, i, "--max-bytes");
@@ -827,14 +837,22 @@ function handleGateCommand(args) {
     });
   } else if (sub === "install-hooks") {
     result = installGitHooks(repoRoot, { force });
+  } else if (sub === "meditate") {
+    result = runGateMeditate(repoRoot);
   } else {
     throw new Error(
-      `Unknown gate subcommand "${sub}". Use: spec | archive-decisions | diff | ship | install-hooks.`
+      `Unknown gate subcommand "${sub}". Use: spec | archive-decisions | diff | ship | install-hooks | meditate.`
     );
   }
 
   if (jsonOut) {
     console.log(JSON.stringify(result, null, 2));
+  } else if (sub === "meditate") {
+    if (!result.ok) {
+      console.error(`Error: ${result.error}`);
+    } else {
+      console.log(formatMeditateReport(result));
+    }
   } else if (sub === "archive-decisions") {
     if (!result.ok) {
       console.error(`Error: ${result.error}`);
@@ -889,6 +907,8 @@ function handleGateCommand(args) {
 
   if (!result.ok) {
     process.exitCode = 1;
+  } else if (sub === "meditate" && strict && result.hardBreaches.length > 0) {
+    process.exitCode = 2;
   }
 }
 

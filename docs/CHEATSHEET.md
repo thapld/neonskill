@@ -27,6 +27,9 @@
 /neon-cleanup Audit repo clutter and propose a 3-bucket cleanup plan before standardizing
 ```
 ```text
+/neon-cleanup Meditate mode: run `neonskill gate meditate --repo .` first, apply the 4 lenses (Prune, Merge, Contradiction, Ratchet), and stop at the 3-bucket approval gate
+```
+```text
 /neon-init Initialize (or audit and upgrade) AGENTS.md and DECISIONS.md for this repository
 ```
 
@@ -108,6 +111,7 @@ Use neon-handoff to save current progress, file:line half-done items, blockers, 
 ```text
 neonskill gate spec --spec <SPEC_PATH> [--auto-archive]
 neonskill gate archive-decisions [--max-bytes 15360] [--keep-entries 40] [--dry-run] [--json]
+neonskill gate meditate [--repo .] [--strict] [--json]
 neonskill gate diff --spec <SPEC_PATH>
 neonskill gate ship --spec <SPEC_PATH>              # mặc định chỉ verify + in Draft PR body (--execute để push & tạo PR)
 neonskill gate install-hooks [--force]              # tùy chọn cài .git/hooks/pre-push
