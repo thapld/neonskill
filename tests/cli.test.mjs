@@ -702,5 +702,58 @@ test("v3.2.2 CLI: gate archive-decisions validation, dry-run, real JSON output, 
     assert.equal(rootHelp.status, 0);
     assert.match(rootHelp.stdout, /archive-decisions/);
     assert.match(rootHelp.stdout, /--auto-archive/);
+
+    // F4 (Carbon audit): gate spec --auto-archive --dry-run must fail closed with 0 disk mutation,
+    // and inapplicable flags on other gate subcommands must exit 1.
+    fs.rmSync(path.join(projectDir, "docs"), { recursive: true, force: true });
+    fs.writeFileSync(decPath, oversized, "utf8");
+    const specDry = runCli(
+      ["gate", "spec", "--repo", projectDir, "--spec", "SPEC.md", "--auto-archive", "--dry-run"],
+      env
+    );
+    assert.equal(specDry.status, 1, "gate spec --auto-archive --dry-run must fail closed");
+    assert.equal(fs.existsSync(path.join(projectDir, "docs", "decisions-archive")), false, "must NOT create archive dir");
+    assert.equal(fs.readFileSync(decPath, "utf8"), oversized, "must NOT mutate DECISIONS.md");
+
+    for (const badCombo of [
+      ["gate", "ship", "--repo", projectDir, "--auto-archive"],
+      ["gate", "diff", "--repo", projectDir, "--auto-archive"],
+      ["gate", "install-hooks", "--repo", projectDir, "--dry-run"],
+      ["gate", "spec", "--repo", projectDir, "--max-bytes", "1000"],
+      ["gate", "spec", "--repo", projectDir, "--keep-entries", "5"],
+    ]) {
+      const badRes = runCli(badCombo, env);
+      assert.equal(badRes.status, 1, `expected exit 1 for ${badCombo.join(" ")}`);
+      assert.match(badRes.stderr, /not supported/i);
+    }
+
+    // F8 (Carbon audit): NOOP when un-reducible (single giant entry) must NOT say "already within budget"
+    fs.writeFileSync(
+      decPath,
+      `# DECISIONS.md\n\n<!-- keep -->\n- 2026-12-01: Giant kept — ${"K".repeat(16 * 1024)}\n`,
+      "utf8"
+    );
+    // Actually mark entry itself with <!-- keep --> so archivedCount=0 while afterBytes > 15 KB
+    fs.writeFileSync(
+      decPath,
+      `# DECISIONS.md\n\n- 2026-12-01: Giant kept <!-- keep --> — ${"K".repeat(16 * 1024)}\n`,
+      "utf8"
+    );
+    const noopOver = runCli(["gate", "archive-decisions", "--repo", projectDir], env);
+    assert.equal(noopOver.status, 0, noopOver.stderr);
+    assert.doesNotMatch(noopOver.stdout, /already within budget/i);
+    assert.match(noopOver.stdout, /could not reduce below budget/i);
+
+    // F9 (Carbon audit): empty/whitespace --repo and --spec rejected with exit 1
+    for (const emptyArgs of [
+      ["gate", "archive-decisions", "--repo", ""],
+      ["gate", "archive-decisions", "--repo", "   "],
+      ["gate", "spec", "--repo", projectDir, "--spec", ""],
+      ["gate", "spec", "--repo", projectDir, "--spec", "   "],
+    ]) {
+      const emptyRes = runCli(emptyArgs, env);
+      assert.equal(emptyRes.status, 1, `expected exit 1 for ${JSON.stringify(emptyArgs)}`);
+      assert.match(emptyRes.stderr, /non-empty/i);
+    }
   });
 });

@@ -666,6 +666,28 @@ function printGateUsage(sub = null) {
   );
 }
 
+const ALLOWED_GATE_FLAGS = {
+  spec: new Set(["--repo", "--json", "--spec", "--auto-archive"]),
+  "archive-decisions": new Set(["--repo", "--json", "--max-bytes", "--keep-entries", "--dry-run"]),
+  diff: new Set(["--repo", "--json", "--spec", "--base", "--format", "--test", "--no-test", "--test-cmd", "--format-cmd", "--lint-cmd"]),
+  ship: new Set(["--repo", "--json", "--spec", "--base", "--title", "--execute", "--test-cmd", "--format-cmd", "--lint-cmd"]),
+  "install-hooks": new Set(["--repo", "--json", "--force"]),
+};
+
+function assertGateFlagAllowed(sub, flagName) {
+  const allowed = ALLOWED_GATE_FLAGS[sub];
+  if (!allowed || allowed.has(flagName)) return;
+  if (
+    sub === "spec" &&
+    (flagName === "--dry-run" || flagName === "--max-bytes" || flagName === "--keep-entries")
+  ) {
+    throw new Error(
+      `Option ${flagName} is not supported on "gate spec". Use: neonskill gate archive-decisions ${flagName}`
+    );
+  }
+  throw new Error(`Option ${flagName} is not supported on "gate ${sub}".`);
+}
+
 function handleGateCommand(args) {
   const sub = args[1];
   if (!sub || sub === "-h" || sub === "--help") {
@@ -676,6 +698,11 @@ function handleGateCommand(args) {
   if (args.slice(2).some((a) => a === "-h" || a === "--help")) {
     printGateUsage(sub);
     return;
+  }
+  if (!ALLOWED_GATE_FLAGS[sub]) {
+    throw new Error(
+      `Unknown gate subcommand "${sub}". Use: spec | archive-decisions | diff | ship | install-hooks.`
+    );
   }
 
   let repoRoot = process.cwd();
@@ -698,53 +725,75 @@ function handleGateCommand(args) {
     if (arg === "--json") {
       jsonOut = true;
     } else if (arg === "--format") {
+      assertGateFlagAllowed(sub, "--format");
       format = true;
     } else if (arg === "--test") {
+      assertGateFlagAllowed(sub, "--test");
       testFlag = true;
     } else if (arg === "--no-test") {
+      assertGateFlagAllowed(sub, "--no-test");
       noTest = true;
       testFlag = false;
     } else if (arg === "--execute") {
+      assertGateFlagAllowed(sub, "--execute");
       execute = true;
     } else if (arg === "--force" || arg === "-f") {
+      assertGateFlagAllowed(sub, "--force");
       force = true;
     } else if (arg === "--auto-archive") {
+      assertGateFlagAllowed(sub, "--auto-archive");
       autoArchive = true;
     } else if (arg === "--dry-run") {
+      assertGateFlagAllowed(sub, "--dry-run");
       dryRun = true;
     } else if (arg === "--max-bytes" || arg.startsWith("--max-bytes=")) {
+      assertGateFlagAllowed(sub, "--max-bytes");
       const r = readFlagValue(args, i, "--max-bytes");
       maxBytes = parsePositiveInt(r.value, "--max-bytes");
       i = r.nextIdx;
     } else if (arg === "--keep-entries" || arg.startsWith("--keep-entries=")) {
+      assertGateFlagAllowed(sub, "--keep-entries");
       const r = readFlagValue(args, i, "--keep-entries");
       keepEntries = parsePositiveInt(r.value, "--keep-entries");
       i = r.nextIdx;
     } else if (arg === "--spec" || arg.startsWith("--spec=")) {
+      assertGateFlagAllowed(sub, "--spec");
       const r = readFlagValue(args, i, "--spec");
+      if (!r.value.trim()) {
+        throw new Error("Option --spec requires a non-empty file path.");
+      }
       specPath = r.value;
       i = r.nextIdx;
     } else if (arg === "--repo" || arg.startsWith("--repo=")) {
+      assertGateFlagAllowed(sub, "--repo");
       const r = readFlagValue(args, i, "--repo");
+      if (!r.value.trim()) {
+        throw new Error("Option --repo requires a non-empty directory path.");
+      }
       repoRoot = path.resolve(r.value);
       i = r.nextIdx;
     } else if (arg === "--base" || arg.startsWith("--base=")) {
+      assertGateFlagAllowed(sub, "--base");
       const r = readFlagValue(args, i, "--base");
       cliOverrides.baseBranch = r.value;
       i = r.nextIdx;
     } else if (arg === "--test-cmd" || arg.startsWith("--test-cmd=")) {
+      assertGateFlagAllowed(sub, "--test-cmd");
       const r = readFlagValue(args, i, "--test-cmd");
       cliOverrides.testCmd = r.value;
       i = r.nextIdx;
     } else if (arg === "--format-cmd" || arg.startsWith("--format-cmd=")) {
+      assertGateFlagAllowed(sub, "--format-cmd");
       const r = readFlagValue(args, i, "--format-cmd");
       cliOverrides.formatCmd = r.value;
       i = r.nextIdx;
     } else if (arg === "--lint-cmd" || arg.startsWith("--lint-cmd=")) {
+      assertGateFlagAllowed(sub, "--lint-cmd");
       const r = readFlagValue(args, i, "--lint-cmd");
       cliOverrides.lintCmd = r.value;
       i = r.nextIdx;
     } else if (arg === "--title" || arg.startsWith("--title=")) {
+      assertGateFlagAllowed(sub, "--title");
       const r = readFlagValue(args, i, "--title");
       title = r.value;
       i = r.nextIdx;
@@ -790,10 +839,13 @@ function handleGateCommand(args) {
     if (!result.ok) {
       console.error(`Error: ${result.error}`);
     } else if (!result.changed) {
+      const maxBudgetBytes = maxBytes !== undefined ? maxBytes : 15 * 1024;
       const reason =
         result.reason === "missing"
           ? "DECISIONS.md not found"
-          : `DECISIONS.md already within budget (${result.beforeBytes} bytes, ${result.totalEntries} entries)`;
+          : result.afterBytes > maxBudgetBytes
+            ? "could not reduce below budget — see warnings"
+            : `DECISIONS.md already within budget (${result.beforeBytes} bytes, ${result.totalEntries} entries)`;
       console.log(`NOOP (gate archive-decisions): ${reason}`);
     } else {
       const prefix = result.dryRun ? "[dry-run] " : "";

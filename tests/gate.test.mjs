@@ -1875,3 +1875,374 @@ test("v3.2.2 gate spec: fails with archive-decisions hint when >20KB, passes whe
     assert.ok(autoRes.autoArchive?.afterBytes <= 15 * 1024);
   });
 });
+
+test("F1 (Carbon audit): bare CR inline and CR-only files preserve 100% of characters", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+
+    // 1. Inline bare \r inside a bullet
+    const inlineText =
+      "# DECISIONS.md\n\n" +
+      "- 2026-10-01: Alpha\rcontinued inline text\n" +
+      "- 2026-10-02: Beta\n" +
+      "- 2026-12-01: Gamma\n" +
+      "- 2026-12-02: Delta\n";
+    fs.writeFileSync(decPath, inlineText, "utf8");
+    const r1 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r1.ok, true, r1.error || "");
+    assert.equal(r1.changed, true);
+    const oct1 = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.ok(oct1.includes("Alpha\rcontinued inline text"), "inline bare CR must be preserved verbatim");
+    assert.ok(oct1.includes("- 2026-10-02: Beta"));
+
+    // 2. \r-only delimited file
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const crOnly =
+      "# DECISIONS.md\r\r" +
+      "- 2026-10-05: OldCR1\r" +
+      "- 2026-10-06: OldCR2\r" +
+      "- 2026-12-05: NewCR1\r" +
+      "- 2026-12-06: NewCR2\r";
+    fs.writeFileSync(decPath, crOnly, "utf8");
+    const r2 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r2.ok, true, r2.error || "");
+    assert.equal(r2.totalEntries, 4);
+    assert.equal(r2.keptEntries, 2);
+    const active2 = fs.readFileSync(decPath, "utf8");
+    const oct2 = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.ok(oct2.includes("OldCR1\r"));
+    assert.ok(oct2.includes("OldCR2"));
+    assert.ok(active2.includes("NewCR1\r"));
+    assert.ok(active2.includes("NewCR2"));
+    assert.equal(active2.includes("OldCR1"), false);
+  });
+});
+
+test("F2 (Carbon audit): all 4 mixed heading/wrapper/category/month layouts rotate cleanly without shredding", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+
+    // Layout 1: ## Decision Log wrapper + ### 2026-... ADR sections containing - sub-bullets
+    const adrDoc = [
+      "# DECISIONS.md",
+      "",
+      "## Decision Log",
+      "",
+      "### 2026-10-01 — ADR One",
+      "- Context: legacy service",
+      "- Decision: migrate to ESM",
+      "",
+      "### 2026-10-15 — ADR Two",
+      "- Context: slow builds",
+      "- Decision: cache outputs",
+      "",
+      "### 2026-12-01 — ADR Three",
+      "- Context: token bloat",
+      "- Decision: rotate decisions",
+      "",
+    ].join("\n") + "\n";
+    fs.writeFileSync(decPath, adrDoc, "utf8");
+    const r1 = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(r1.ok, true, r1.error || "");
+    assert.equal(r1.totalEntries, 3);
+    assert.equal(r1.keptEntries, 1);
+    const active1 = fs.readFileSync(decPath, "utf8");
+    assert.ok(active1.includes("## Decision Log"));
+    assert.ok(active1.includes("### 2026-12-01 — ADR Three"));
+    assert.ok(active1.includes("- Decision: rotate decisions"));
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), false, "ADR sub-bullets must never shred into undated.md");
+    const oct1 = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.ok(oct1.includes("### 2026-10-01 — ADR One"));
+    assert.ok(oct1.includes("- Decision: migrate to ESM"));
+
+    // Layout 2: Single dated ## 2026-12-01 — Title section containing - pros/cons bullets
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const singleDated = [
+      "# DECISIONS.md",
+      "",
+      "## 2026-12-01 — Single Big Choice",
+      "Rationale paragraph.",
+      "- Pro: fast",
+      "- Con: complex",
+      "- Tradeoff: " + "x".repeat(500),
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, singleDated, "utf8");
+    const r2 = archiveDecisions({ repoDir: repo, maxBytes: 200 });
+    assert.equal(r2.ok, true, r2.error || "");
+    assert.equal(r2.totalEntries, 1);
+    assert.equal(r2.keptEntries, 1);
+    assert.equal(r2.archivedCount, 0);
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), false, "single dated section must never shred pros/cons into undated.md");
+    assert.equal(fs.readFileSync(decPath, "utf8"), singleDated);
+
+    // Layout 3: Category headings (## Architecture, ## Security) above dated bullets
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const catDoc = [
+      "# DECISIONS.md",
+      "",
+      "## Architecture",
+      "- 2026-10-01: Old arch 1",
+      "- 2026-10-02: Old arch 2",
+      "- 2026-12-05: New arch 1",
+      "",
+      "## Security",
+      "- 2026-10-03: Old sec 1",
+      "- 2026-11-10: Mid sec 1",
+      "- 2026-12-06: New sec 1",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, catDoc, "utf8");
+    const r3 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r3.ok, true, r3.error || "");
+    assert.equal(r3.totalEntries, 6);
+    assert.equal(r3.keptEntries, 2);
+    const active3 = fs.readFileSync(decPath, "utf8");
+    assert.ok(active3.includes("## Architecture"));
+    assert.ok(active3.includes("New arch 1"));
+    assert.ok(active3.includes("## Security"));
+    assert.ok(active3.includes("New sec 1"));
+    assert.equal(active3.includes("Old arch 1"), false);
+    assert.equal(active3.includes("Old sec 1"), false);
+    assert.equal(active3.includes("Mid sec 1"), false);
+    const oct3 = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.ok(oct3.includes("Old arch 1"));
+    assert.ok(oct3.includes("Old sec 1"));
+    assert.equal(oct3.includes("## Security"), false, "category heading must never bleed into bullet entry");
+
+    // Layout 3b: Empty category heading dropped cleanly when all its bullets are archived
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const emptyCatDoc = [
+      "# DECISIONS.md",
+      "",
+      "## Legacy",
+      "- 2026-10-01: Old leg 1",
+      "- 2026-10-02: Old leg 2",
+      "",
+      "## Current",
+      "- 2026-12-01: New cur 1",
+      "- 2026-12-02: New cur 2",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, emptyCatDoc, "utf8");
+    const r3b = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r3b.ok, true);
+    const active3b = fs.readFileSync(decPath, "utf8");
+    assert.equal(active3b.includes("## Legacy"), false, "empty container heading must be omitted");
+    assert.ok(active3b.includes("## Current"));
+
+    // Layout 4: Month headings (## 2026-10, ## 2026-12) above >20KB dated bullets
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const specRel = writeSpec(repo, "docs/specs/2026-12-31-f2/SPEC.md", VALID_SPEC);
+    const octBullets = Array.from({ length: 20 }, (_, i) =>
+      `- 2026-10-${String(i + 1).padStart(2, "0")}: Oct decision ${i} — ${"o".repeat(520)}`
+    );
+    const decBullets = Array.from({ length: 30 }, (_, i) =>
+      `- 2026-12-${String(i + 1).padStart(2, "0")}: Dec decision ${i} — ${"d".repeat(520)}`
+    );
+    const monthDoc =
+      "# DECISIONS.md\n\n## 2026-10\n" +
+      octBullets.join("\n") +
+      "\n\n## 2026-12\n" +
+      decBullets.join("\n") +
+      "\n";
+    fs.writeFileSync(decPath, monthDoc, "utf8");
+    const r4 = runGateSpec(repo, specRel, { autoArchive: true });
+    assert.equal(r4.ok, true, r4.errors.join("\n"));
+    assert.ok(r4.autoArchive.afterBytes <= 15 * 1024, `expected <=15KB, got ${r4.autoArchive.afterBytes}`);
+    const active4 = fs.readFileSync(decPath, "utf8");
+    assert.equal(active4.includes("## 2026-10"), false, "emptied month heading should be dropped");
+    assert.ok(active4.includes("## 2026-12"));
+    assert.ok(active4.includes("Dec decision 29"));
+    assert.equal(
+      fs.existsSync(path.join(archiveDir, "2026-10.md")),
+      true,
+      "2026-10 archive must exist"
+    );
+  });
+});
+
+test("F3 (Carbon audit): dedupe ignores matching lines inside fenced code blocks in archive files", () => {
+  makeTempRepo((repo) => {
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    fs.mkdirSync(archiveDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(archiveDir, "2026-10.md"),
+      [
+        "# DECISIONS Archive — 2026-10",
+        "",
+        "- 2026-10-01: Example wrapper note",
+        "  ```md",
+        "  - 2026-10-01: Use SQLite for local state",
+        "  ```",
+        "```md",
+        "- 2026-10-01: Use SQLite for local state",
+        "```",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const targetEntry = "- 2026-10-01: Use SQLite for local state";
+    fs.writeFileSync(
+      path.join(repo, "DECISIONS.md"),
+      `# DECISIONS.md\n\n${targetEntry}\n- 2026-12-01: Keep 1\n- 2026-12-02: Keep 2\n`,
+      "utf8"
+    );
+    const res = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(res.ok, true, res.error || "");
+    const octAfter = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    const topLevelMatches = octAfter.match(/^- 2026-10-01: Use SQLite for local state$/gm) || [];
+    // One is inside the top-level fenced block, and the REAL entry MUST be appended outside it (total 2).
+    assert.equal(topLevelMatches.length, 2, `expected real entry appended outside fence, got:\n${octAfter}`);
+    assert.equal(res.archiveFiles[0].addedCount, 1);
+  });
+});
+
+test("F5 (Carbon audit): docs/decisions-archive/*.md is always allowed in gate diff after auto-archive", () => {
+  makeTempRepo((repo) => {
+    const specRel = writeSpec(repo, "docs/specs/2026-12-31-f5/SPEC.md", VALID_SPEC);
+    const oversized =
+      "# DECISIONS.md\n\n" +
+      Array.from({ length: 45 }, (_, i) => {
+        const month = i < 25 ? "2026-10" : "2026-11";
+        const day = String((i % 25) + 1).padStart(2, "0");
+        return `- ${month}-${day}: Arch Entry ${i} — ${"a".repeat(480)}`;
+      }).join("\n") +
+      "\n";
+    fs.writeFileSync(path.join(repo, "DECISIONS.md"), oversized, "utf8");
+
+    const specRes = runGateSpec(repo, specRel, { autoArchive: true });
+    assert.equal(specRes.ok, true, specRes.errors.join("\n"));
+    assert.equal(specRes.autoArchive.changed, true);
+
+    const diffRes = runGateDiff(repo, specRel, { noTest: true });
+    assert.equal(diffRes.ok, true, `gate diff must allow docs/decisions-archive/*.md: ${diffRes.errors.join("\n")}`);
+    assert.deepEqual(diffRes.unlistedPaths, []);
+  });
+});
+
+test("F6 (Carbon audit): header-only date extraction, CVE-2024-05 rejection, YYYY-MM normalization, and majority order", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+
+    // 1. CVE-2024-05 must route to undated.md, and heading ## 2026-11 with body date 2026-03-12 must route to 2026-11.md
+    const doc1 = [
+      "# DECISIONS.md",
+      "",
+      "## Mitigate CVE-2024-05 in parser",
+      "Patched vulnerability CVE-2024-05 strictly.",
+      "",
+      "## 2026-11 — Incident follow-up",
+      "Retrospective for incident on 2026-03-12.",
+      "",
+      "## 2026-12 — Final note",
+      "Keep active.",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc1, "utf8");
+    const r1 = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(r1.ok, true, r1.error || "");
+    assert.equal(fs.existsSync(path.join(archiveDir, "2024-05.md")), false, "CVE-2024-05 must NOT create 2024-05.md");
+    assert.equal(fs.existsSync(path.join(archiveDir, "2026-03.md")), false, "body date 2026-03-12 must NOT override heading 2026-11");
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), true);
+    assert.ok(fs.readFileSync(path.join(archiveDir, "undated.md"), "utf8").includes("CVE-2024-05"));
+    assert.equal(fs.existsSync(path.join(archiveDir, "2026-11.md")), true);
+    assert.ok(fs.readFileSync(path.join(archiveDir, "2026-11.md"), "utf8").includes("## 2026-11 — Incident follow-up"));
+
+    // 2. Same-month YYYY-MM-01 vs YYYY-MM must NOT flip order to newest-first, and 2-endpoint outlier must NOT flip oldest-first log
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const doc2 = [
+      "# DECISIONS.md",
+      "",
+      "- 2026-10-01: First",
+      "- 2026-10: Second same month",
+      "- 2026-11-01: Third",
+      "- 2026-12-01: Fourth",
+      "- 2026-09-01: Late backfill outlier",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc2, "utf8");
+    const r2 = archiveDecisions({ repoDir: repo, keepEntries: 3, minKeep: 1 });
+    assert.equal(r2.ok, true, r2.error || "");
+    const active2 = fs.readFileSync(decPath, "utf8");
+    // Majority adjacent pairs are ascending (oldest-first), so First & Second archive from top!
+    assert.equal(active2.includes("First"), false, "oldest-first majority must archive from top");
+    assert.ok(active2.includes("Third"));
+    assert.ok(active2.includes("Fourth"));
+  });
+});
+
+test("F7 (Carbon audit): inline triple-backtick code span does not open fence, and thematic breaks are ignored", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    const doc = [
+      "# DECISIONS.md",
+      "",
+      "- 2026-10-01: Inline fence test ```VERDICT: PASS``` stays closed",
+      "- 2026-10-02: Second real bullet must still parse",
+      "* * *",
+      "- - -",
+      "- 2026-12-01: Keep 1",
+      "- 2026-12-02: Keep 2",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc, "utf8");
+    const res = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(res.ok, true, res.error || "");
+    assert.equal(res.totalEntries, 4, "thematic breaks must NOT count as entries and inline backticks must NOT swallow bullets");
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), false, "thematic breaks must NOT archive into undated.md");
+    const oct = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.ok(oct.includes("Second real bullet must still parse"));
+  });
+});
+
+test("F8 (Carbon audit): explicit maxBytes rotates below default minKeep=5 down to 1 entry", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const doc =
+      "# DECISIONS.md\n\n" +
+      Array.from({ length: 6 }, (_, i) => `- 2026-11-${String(i + 1).padStart(2, "0")}: Item ${i} — ${"m".repeat(500)}`).join("\n") +
+      "\n";
+    fs.writeFileSync(decPath, doc, "utf8");
+
+    const res = archiveDecisions({ repoDir: repo, maxBytes: 1000 });
+    assert.equal(res.ok, true, res.error || "");
+    assert.equal(res.changed, true);
+    assert.ok(res.keptEntries < 5, `explicit maxBytes should allow rotating below default minKeep=5 (kept ${res.keptEntries})`);
+    assert.ok(res.afterBytes <= 1000, `expected <=1000 bytes, got ${res.afterBytes}`);
+  });
+});
+
+test("F9 (Carbon audit): archiveDecisions returns structured ok:false on write I/O failure and cleans tmp files", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    fs.writeFileSync(
+      decPath,
+      "# DECISIONS.md\n\n" +
+        Array.from({ length: 6 }, (_, i) => `- 2026-11-${String(i + 1).padStart(2, "0")}: Item ${i} — ${"w".repeat(3000)}`).join("\n") +
+        "\n",
+      "utf8"
+    );
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    fs.mkdirSync(archiveDir, { recursive: true });
+    // Skip root-owned chmod test if running as root
+    if (process.getuid && process.getuid() === 0) return;
+    fs.chmodSync(archiveDir, 0o555);
+    try {
+      const res = archiveDecisions({ repoDir: repo });
+      assert.equal(res.ok, false);
+      assert.equal(res.changed, false);
+      assert.match(res.error || "", /EACCES|EPERM|permission/i);
+    } finally {
+      fs.chmodSync(archiveDir, 0o755);
+    }
+    // No leftover .tmp-* files
+    const leftovers = fs.readdirSync(archiveDir).filter((f) => f.includes(".tmp-"));
+    assert.deepEqual(leftovers, []);
+  });
+});
