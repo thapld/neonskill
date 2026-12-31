@@ -395,6 +395,9 @@ test("F1: checkStalePaths never acts as an outside-repo symlink existence oracle
       fs.symlinkSync(path.join(repo, "lib", "extmissing.txt"), path.join(repo, "lib", "chain-ext.txt"));
       // Truly internal dangling symlink (relative and canonical realRoot target) SHOULD be reported
       const realRepo = fs.realpathSync(repo);
+      // Indirect relative symlinks pointing through an intermediate out-of-repo dir symlink (F1-R2)
+      fs.symlinkSync(path.join("extdir", "secret.txt"), path.join(repo, "lib", "sneaky-ok.txt"));
+      fs.symlinkSync(path.join("extdir", "missing.txt"), path.join(repo, "lib", "sneaky-missing.txt"));
       fs.symlinkSync(path.join(realRepo, "lib", "nope-internal.mjs"), path.join(repo, "lib", "dangling-internal.mjs"));
       fs.symlinkSync("nope-rel.mjs", path.join(repo, "lib", "dangling-rel.mjs"));
 
@@ -408,6 +411,8 @@ test("F1: checkStalePaths never acts as an outside-repo symlink existence oracle
           "- `lib/extfile.txt`",
           "- `lib/extmissing.txt`",
           "- `lib/chain-ext.txt`",
+          "- `lib/sneaky-ok.txt`",
+          "- `lib/sneaky-missing.txt`",
           "- `lib/dangling-internal.mjs`",
           "- `lib/dangling-rel.mjs`",
         ].join("\n") + "\n"
@@ -476,21 +481,43 @@ test("F3: prohibitive/deprecation lines (including README Allowed Models) do not
     assert.equal(cleanRes.status, "clean");
     assert.equal(cleanRes.earlyExit, true);
 
-    // Positive/active pinning MUST still be caught, even alongside a prohibitive clause
+    // Positive/active pinning MUST still be caught, even alongside a prohibitive clause (F3-R2)
     writeFile(
       repo,
       "AGENTS.md",
       [
         "# AGENTS",
         "- Use claude-opus-4-6 for reviews",
-        "- Use opus-5-5; never use sonnet-5-5",
+        "- Use opus-5-5, never sonnet-5-5",
+        "- Use gpt-5.6 instead of gemini-4-hydrogen",
+        "- Prefer opus-4-6 (never downgrade to flash_lite)",
+        "- Use opus-5-5 — never route to flash_lite",
+        "- opus-4-6 (deprecated)",
       ].join("\n") + "\n"
     );
     const positiveRes = runGateMeditate(repo);
     assert.deepEqual(
       positiveRes.findings.filter((f) => f.code === "stale_model").map((f) => f.value).sort(),
-      ["opus-4-6", "opus-5-5"]
+      ["gpt-5.6", "opus-4-6", "opus-5-5"]
     );
+
+    // Also verify each individual F3-R2 line in isolation
+    for (const [line, expected] of [
+      ["- Use opus-5-5, never sonnet-5-5", ["opus-5-5"]],
+      ["- Use gpt-5.6 instead of gemini-4-hydrogen", ["gpt-5.6"]],
+      ["- Prefer opus-4-6 (never downgrade to flash_lite)", ["opus-4-6"]],
+      ["- Use opus-5-5 — never route to flash_lite", ["opus-5-5"]],
+      ["- opus-4-6 (deprecated)", []],
+      ["- claude-sonnet-5-5 is deprecated", []],
+    ]) {
+      writeFile(repo, "AGENTS.md", `# AGENTS\n${line}\n`);
+      const singleRes = runGateMeditate(repo);
+      assert.deepEqual(
+        singleRes.findings.filter((f) => f.code === "stale_model").map((f) => f.value),
+        expected,
+        `mismatch for line: ${line}`
+      );
+    }
   });
 });
 
