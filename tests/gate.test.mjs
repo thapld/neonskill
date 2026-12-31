@@ -2864,6 +2864,41 @@ Run \`node -e "process.exit(0)"\`.
       assert.equal(res.warnings.some((w) => /Undo Cost|Design Council/i.test(w)), false, rawHeader);
     }
 
+    // F7: dashes inside balanced parentheticals must NOT break Undo Cost parsing,
+    // while top-level dashes after/before balanced parentheticals still strip cleanly,
+    // and unclosed parens with dashes still warn as invalid.
+    const f7Valid = [
+      ["Undo Cost: one-click (1–2 files)", "one-click"],
+      ["Undo Cost: one-click (reversible — docs only)", "one-click"],
+      ["Undo Cost: one-click (a — b) — extra", "one-click"],
+      ["Undo Cost: no-undo (DB migration — irreversible)", "no-undo"],
+      ["Undo Cost: no-undo — DB migration (users table)", "no-undo"],
+      ["Undo Cost: cleanup (a - b)", "cleanup"],
+      ["Undo Cost: cleanup (re-run — manual)", "cleanup"],
+    ];
+    for (const [rawHeader, expectedLevel] of f7Valid) {
+      const rel = writeSpec(repo, "docs/specs/u-f7/SPEC.md", baseBody(rawHeader + "\n"));
+      const res = validateSpec(repo, rel);
+      assert.equal(res.ok, true, `${rawHeader}: ${res.errors.join("\n")}`);
+      assert.equal(
+        res.undoCost,
+        expectedLevel,
+        `${rawHeader} -> expected ${expectedLevel}, got ${res.undoCost} (${JSON.stringify(res.warnings)})`
+      );
+      assert.equal(
+        res.warnings.some((w) => /Invalid Undo Cost/i.test(w)),
+        false,
+        `${rawHeader} must not emit invalid Undo Cost warning`
+      );
+    }
+    const f7Unclosed = validateSpec(
+      repo,
+      writeSpec(repo, "docs/specs/u-f7-bad/SPEC.md", baseBody("Undo Cost: one-click (unclosed — note\n"))
+    );
+    assert.equal(f7Unclosed.ok, true);
+    assert.equal(f7Unclosed.undoCost, null);
+    assert.ok(f7Unclosed.warnings.some((w) => /Invalid Undo Cost/i.test(w)));
+
     // CLI gate spec --json exposes undoCost cleanly
     const cliRel = writeSpec(repo, "docs/specs/u-cli/SPEC.md", baseBody("**Undo Cost:** one-click\n"));
     const cliRes = spawnSync(
