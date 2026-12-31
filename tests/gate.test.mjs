@@ -2246,3 +2246,224 @@ test("F9 (Carbon audit): archiveDecisions returns structured ok:false on write I
     assert.deepEqual(leftovers, []);
   });
 });
+
+test("F10 (Carbon R2): non-entry headings and trailing/intermediate prose sections are conserved losslessly", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+
+    // (a) bullet log + trailing ## Architecture References
+    const docA = [
+      "# DECISIONS.md",
+      "",
+      "- 2026-10-01: Old A1",
+      "- 2026-10-02: Old A2",
+      "- 2026-12-01: New A1",
+      "",
+      "## Architecture References",
+      "See docs/architecture.md for diagrams.",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, docA, "utf8");
+    const rA = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(rA.ok, true, rA.error || "");
+    const activeA = fs.readFileSync(decPath, "utf8");
+    assert.ok(activeA.includes("## Architecture References"), "trailing heading must survive");
+    assert.ok(activeA.includes("See docs/architecture.md for diagrams."), "trailing prose must survive");
+    assert.ok(activeA.includes("New A1"));
+    assert.equal(activeA.includes("Old A1"), false);
+
+    // (b) ### YYYY-MM-DD ADR log + trailing ## References
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const docB = [
+      "# DECISIONS.md",
+      "",
+      "### 2026-10-01 — ADR One",
+      "ADR one body.",
+      "",
+      "### 2026-12-01 — ADR Two",
+      "ADR two body.",
+      "",
+      "## References",
+      "- See docs/adr-guide.md",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, docB, "utf8");
+    const rB = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(rB.ok, true, rB.error || "");
+    const activeB = fs.readFileSync(decPath, "utf8");
+    assert.ok(activeB.includes("## References"), "trailing ## References must survive");
+    assert.ok(activeB.includes("- See docs/adr-guide.md"), "trailing reference bullet must survive");
+    assert.ok(activeB.includes("### 2026-12-01 — ADR Two"));
+    assert.equal(activeB.includes("### 2026-10-01 — ADR One"), false);
+
+    // (c) ## Active Decisions + ### Security Notes prose + bullets
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const docC = [
+      "# DECISIONS.md",
+      "",
+      "## Active Decisions",
+      "",
+      "### Security Notes",
+      "Always validate inputs strictly before persisting.",
+      "",
+      "- 2026-10-01: Old sec bullet",
+      "- 2026-12-01: New sec bullet",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, docC, "utf8");
+    const rC = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(rC.ok, true, rC.error || "");
+    const activeC = fs.readFileSync(decPath, "utf8");
+    assert.ok(activeC.includes("## Active Decisions"), "parent ## Active Decisions must survive");
+    assert.ok(activeC.includes("### Security Notes"), "intermediate ### Security Notes must survive");
+    assert.ok(activeC.includes("Always validate inputs strictly before persisting."), "intermediate prose must survive");
+    assert.ok(activeC.includes("New sec bullet"));
+    assert.equal(activeC.includes("Old sec bullet"), false);
+  });
+});
+
+test("F2 (Carbon R2): 2+ ## with ### subsections, single undated ## ADR, and leading bullet before ## + ###", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+
+    // 1. 2+ ## headings with ### subsections (never glue ### API onto last bullet of ### Database)
+    const nestedDoc = [
+      "# DECISIONS.md",
+      "",
+      "## Core",
+      "### Database",
+      "- 2026-10-01: Old DB 1",
+      "- 2026-10-02: Old DB 2",
+      "### API",
+      "- 2026-12-01: New API 1",
+      "- 2026-12-02: New API 2",
+      "",
+      "## Ops",
+      "### Deploy",
+      "- 2026-10-03: Old Deploy 1",
+      "- 2026-10-04: Old Deploy 2",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, nestedDoc, "utf8");
+    const r1 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r1.ok, true, r1.error || "");
+    const active1 = fs.readFileSync(decPath, "utf8");
+    assert.ok(active1.includes("## Core"), "parent ## Core with kept ### API must survive");
+    assert.ok(active1.includes("### API"));
+    assert.equal(active1.includes("### Database"), false, "emptied ### Database should be dropped");
+    assert.equal(active1.includes("## Ops"), false, "emptied ## Ops should be dropped");
+    assert.equal(active1.includes("### Deploy"), false, "emptied ### Deploy should be dropped");
+    const oct1 = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.equal(oct1.includes("### API"), false, "### API must NEVER be glued onto ### Database bullet");
+    assert.ok(oct1.includes("Old DB 2"));
+    assert.ok(oct1.includes("Old Deploy 1"));
+
+    // 2. Single undated ## ADR with prose + - Pro:/- Con: bullets stays 1 heading entry
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const undatedAdr = [
+      "# DECISIONS.md",
+      "",
+      "## Core Database Architecture",
+      "We chose PostgreSQL for transactional integrity across all services.",
+      "- Pro: Strong ACID guarantees",
+      "- Con: Requires connection pooling",
+      "- Tradeoff: " + "t".repeat(500),
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, undatedAdr, "utf8");
+    const r2 = archiveDecisions({ repoDir: repo, maxBytes: 200 });
+    assert.equal(r2.ok, true, r2.error || "");
+    assert.equal(r2.totalEntries, 1, "single undated ADR must be 1 heading entry, never shredded");
+    assert.equal(r2.keptEntries, 1);
+    assert.equal(r2.archivedCount, 0);
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), false);
+    assert.equal(fs.readFileSync(decPath, "utf8"), undatedAdr);
+
+    // 3. Leading bullet before ## Decision Log + ### subsections never swallows ## Decision Log
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const leadingDoc = [
+      "# DECISIONS.md",
+      "",
+      "- 2026-09-01: Legacy top bullet",
+      "## Decision Log",
+      "### Database",
+      "- 2026-10-01: Old DB",
+      "- 2026-12-01: New DB",
+      "### API",
+      "- 2026-10-02: Old API",
+      "- 2026-12-02: New API",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, leadingDoc, "utf8");
+    const r3 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r3.ok, true, r3.error || "");
+    const active3 = fs.readFileSync(decPath, "utf8");
+    assert.ok(active3.includes("## Decision Log"), "## Decision Log must NOT be swallowed by leading bullet");
+    assert.ok(active3.includes("### Database"));
+    assert.ok(active3.includes("### API"));
+    assert.equal(active3.includes("Legacy top bullet"), false);
+    const sepPath = path.join(archiveDir, "2026-09.md");
+    assert.equal(fs.existsSync(sepPath), true);
+    const sepText = fs.readFileSync(sepPath, "utf8");
+    assert.ok(sepText.includes("Legacy top bullet"));
+    assert.equal(sepText.includes("## Decision Log"), false, "archived leading bullet must NOT include ## Decision Log");
+  });
+});
+
+test("F3 (Carbon R2): archive key extractor handles 1-entry undated heading in both directions", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    const undatedPath = path.join(archiveDir, "undated.md");
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    // Direction 1: existing 1-entry undated heading must NOT suppress archiving a real top-level bullet
+    const existingHeading = [
+      "## Initial ESM Choice",
+      "We chose ESM:",
+      "- Zero CommonJS shims",
+    ].join("\n");
+    fs.writeFileSync(
+      undatedPath,
+      `# DECISIONS Archive — undated\n\n${existingHeading}\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      decPath,
+      "# DECISIONS.md\n\n- Zero CommonJS shims\n- 2026-12-01: Keep 1\n- 2026-12-02: Keep 2\n",
+      "utf8"
+    );
+    const r1 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r1.ok, true, r1.error || "");
+    assert.equal(r1.archiveFiles[0].addedCount, 1, "standalone bullet matching sub-bullet inside 1-entry heading MUST be appended");
+    const undated1 = fs.readFileSync(undatedPath, "utf8");
+    assert.equal(
+      (undated1.match(/^- Zero CommonJS shims$/gm) || []).length,
+      2,
+      `expected both sub-bullet and standalone archived bullet:\n${undated1}`
+    );
+
+    // Direction 2: re-archiving the exact same 1-entry undated heading deduplicates cleanly
+    fs.writeFileSync(
+      undatedPath,
+      `# DECISIONS Archive — undated\n\n${existingHeading}\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      decPath,
+      `# DECISIONS.md\n\n${existingHeading}\n\n## 2026-12-01 — Keep One\nBody 1\n\n## 2026-12-02 — Keep Two\nBody 2\n`,
+      "utf8"
+    );
+    const r2 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r2.ok, true, r2.error || "");
+    assert.equal(r2.archiveFiles[0].addedCount, 0, "exact 1-entry undated heading must deduplicate cleanly");
+    const undated2 = fs.readFileSync(undatedPath, "utf8");
+    assert.equal(
+      (undated2.match(/^## Initial ESM Choice$/gm) || []).length,
+      1,
+      `must not duplicate heading:\n${undated2}`
+    );
+  });
+});
