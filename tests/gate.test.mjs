@@ -2467,3 +2467,257 @@ test("F3 (Carbon R2): archive key extractor handles 1-entry undated heading in b
     );
   });
 });
+
+test("F11a (Neon R3): ## Decision Log + dated ### ADRs + trailing ## References archives ADRs by month and keeps wrappers", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    const doc = [
+      "# DECISIONS.md",
+      "",
+      "## Decision Log",
+      "",
+      "### 2026-10-01 — ADR One",
+      "First ADR body.",
+      "",
+      "### 2026-10-15 — ADR Two",
+      "Second ADR body.",
+      "",
+      "### 2026-12-01 — ADR Three",
+      "Third ADR body.",
+      "",
+      "## References",
+      "- See docs/architecture.md",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc, "utf8");
+
+    const res = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(res.ok, true, res.error || "");
+    assert.equal(res.totalEntries, 3);
+    assert.equal(res.keptEntries, 1);
+    assert.equal(res.archivedCount, 2);
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), false, "must NOT wipe ADRs into undated.md");
+    const oct = fs.readFileSync(path.join(archiveDir, "2026-10.md"), "utf8");
+    assert.ok(oct.includes("### 2026-10-01 — ADR One"));
+    assert.ok(oct.includes("### 2026-10-15 — ADR Two"));
+    const active = fs.readFileSync(decPath, "utf8");
+    assert.ok(active.includes("## Decision Log"));
+    assert.ok(active.includes("### 2026-12-01 — ADR Three"));
+    assert.ok(active.includes("## References"));
+    assert.ok(active.includes("- See docs/architecture.md"));
+  });
+});
+
+test("F11b (Neon R3): single dated ## ADR with ### Context and ### Consequences stays 1 entry", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    const doc = [
+      "# DECISIONS.md",
+      "",
+      "## 2026-12-01 — Adopt PostgreSQL",
+      "",
+      "### Context",
+      "Need strict ACID transactions across billing. " + "c".repeat(400),
+      "",
+      "### Consequences",
+      "- Strong consistency",
+      "- Requires connection pooling",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc, "utf8");
+
+    const res = archiveDecisions({ repoDir: repo, maxBytes: 200 });
+    assert.equal(res.ok, true, res.error || "");
+    assert.equal(res.totalEntries, 1);
+    assert.equal(res.keptEntries, 1);
+    assert.equal(res.archivedCount, 0);
+    assert.equal(fs.existsSync(path.join(archiveDir, "undated.md")), false, "must NOT shred ### Context into undated.md");
+    assert.equal(fs.readFileSync(decPath, "utf8"), doc);
+  });
+});
+
+test("F12a (Neon R3): whitespace-only blank lines pass conservation guard across flat, container, and headings modes", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+
+    // 1. Flat bullets
+    const flat = [
+      "# DECISIONS.md",
+      "",
+      "- 2026-10-01: Flat 1",
+      "  ",
+      "- 2026-10-02: Flat 2",
+      "\t",
+      "- 2026-12-01: Flat 3",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, flat, "utf8");
+    const rFlat = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(rFlat.ok, true, `flat bullets failed: ${rFlat.error || ""}`);
+    assert.ok(fs.readFileSync(decPath, "utf8").includes("- 2026-12-01: Flat 3"));
+
+    // 2. Container bullets
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const container = [
+      "# DECISIONS.md",
+      "",
+      "## Architecture",
+      "- 2026-10-01: Arch 1",
+      "  ",
+      "- 2026-10-02: Arch 2",
+      "\t",
+      "- 2026-12-01: Arch 3",
+      "",
+      "## Security",
+      "- 2026-10-03: Sec 1",
+      "  ",
+      "- 2026-12-02: Sec 2",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, container, "utf8");
+    const rCont = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(rCont.ok, true, `container bullets failed: ${rCont.error || ""}`);
+    const activeCont = fs.readFileSync(decPath, "utf8");
+    assert.ok(activeCont.includes("- 2026-12-01: Arch 3"));
+    assert.ok(activeCont.includes("- 2026-12-02: Sec 2"));
+
+    // 3. Headings mode
+    fs.rmSync(archiveDir, { recursive: true, force: true });
+    const headings = [
+      "# DECISIONS.md",
+      "",
+      "## 2026-10-01 — H1",
+      "Body 1.",
+      "  ",
+      "## 2026-10-02 — H2",
+      "Body 2.",
+      "\t",
+      "## 2026-12-01 — H3",
+      "Body 3.",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, headings, "utf8");
+    const rHead = archiveDecisions({ repoDir: repo, keepEntries: 1, minKeep: 1 });
+    assert.equal(rHead.ok, true, `headings mode failed: ${rHead.error || ""}`);
+    assert.ok(fs.readFileSync(decPath, "utf8").includes("## 2026-12-01 — H3"));
+  });
+});
+
+test("F12b (Neon R3): empty placeholder heading in container-bullets mode passes conservation guard and is preserved", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const doc = [
+      "# DECISIONS.md",
+      "",
+      "## Architecture",
+      "- 2026-10-01: Old arch 1",
+      "- 2026-10-02: Old arch 2",
+      "- 2026-12-01: New arch 1",
+      "",
+      "## Future Ideas",
+      "",
+      "## Security",
+      "- 2026-10-03: Old sec 1",
+      "- 2026-12-02: New sec 1",
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc, "utf8");
+
+    const res = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(res.ok, true, res.error || "");
+    const active = fs.readFileSync(decPath, "utf8");
+    assert.ok(active.includes("## Future Ideas"), "empty placeholder heading must be preserved");
+    assert.ok(active.includes("New arch 1"));
+    assert.ok(active.includes("New sec 1"));
+    assert.equal(active.includes("Old arch 1"), false);
+    assert.equal(active.includes("Old sec 1"), false);
+  });
+});
+
+test("F13 (Neon R3): mixed heading + standalone bullet archive dedupes cleanly across all 4 sequential runs", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const archiveDir = path.join(repo, "docs", "decisions-archive");
+    const undatedPath = path.join(archiveDir, "undated.md");
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    const headingEntry = [
+      "## Initial ESM Choice",
+      "We chose ESM:",
+      "- Zero CommonJS shims",
+    ].join("\n");
+
+    // Step 1: seed undated.md with 1 heading entry (never reset between steps!)
+    fs.writeFileSync(
+      undatedPath,
+      `# DECISIONS Archive — undated\n\n${headingEntry}\n`,
+      "utf8"
+    );
+
+    // Step 2: archive standalone bullet -> addedCount: 1
+    fs.writeFileSync(
+      decPath,
+      "# DECISIONS.md\n\n- Zero CommonJS shims\n- 2026-12-01: Keep 1\n- 2026-12-02: Keep 2\n",
+      "utf8"
+    );
+    const r2 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r2.ok, true, r2.error || "");
+    assert.equal(r2.archiveFiles[0].addedCount, 1);
+
+    // Step 3: re-archive standalone bullet WITHOUT resetting undated.md -> addedCount: 0
+    fs.writeFileSync(
+      decPath,
+      "# DECISIONS.md\n\n- Zero CommonJS shims\n- 2026-12-01: Keep 1\n- 2026-12-02: Keep 2\n",
+      "utf8"
+    );
+    const r3 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r3.ok, true, r3.error || "");
+    assert.equal(
+      r3.archiveFiles[0].addedCount,
+      0,
+      `standalone bullet must dedupe on rerun:\n${fs.readFileSync(undatedPath, "utf8")}`
+    );
+
+    // Step 4: re-archive exact heading entry WITHOUT resetting undated.md -> addedCount: 0
+    fs.writeFileSync(
+      decPath,
+      `# DECISIONS.md\n\n${headingEntry}\n\n## 2026-12-01 — Keep One\nBody 1\n\n## 2026-12-02 — Keep Two\nBody 2\n`,
+      "utf8"
+    );
+    const r4 = archiveDecisions({ repoDir: repo, keepEntries: 2, minKeep: 1 });
+    assert.equal(r4.ok, true, r4.error || "");
+    assert.equal(
+      r4.archiveFiles[0].addedCount,
+      0,
+      `heading entry must dedupe after bullet insert:\n${fs.readFileSync(undatedPath, "utf8")}`
+    );
+    const finalUndated = fs.readFileSync(undatedPath, "utf8");
+    assert.equal((finalUndated.match(/^## Initial ESM Choice$/gm) || []).length, 1);
+    assert.equal((finalUndated.match(/^- Zero CommonJS shims$/gm) || []).length, 2);
+  });
+});
+
+test("N1 (Neon R3): single undated pure-prose ## ADR with 0 bullets stays 1 heading entry with warning", () => {
+  makeTempRepo((repo) => {
+    const decPath = path.join(repo, "DECISIONS.md");
+    const doc = [
+      "# DECISIONS.md",
+      "",
+      "## Architecture Philosophy",
+      "Keep all core gates zero-dependency and deterministic. " + "p".repeat(400),
+      "",
+    ].join("\n");
+    fs.writeFileSync(decPath, doc, "utf8");
+
+    const res = archiveDecisions({ repoDir: repo, maxBytes: 200 });
+    assert.equal(res.ok, true, res.error || "");
+    assert.equal(res.totalEntries, 1);
+    assert.equal(res.keptEntries, 1);
+    assert.equal(res.archivedCount, 0);
+    assert.ok(res.warnings.some((w) => /exceed|single/i.test(w)));
+    assert.equal(fs.readFileSync(decPath, "utf8"), doc);
+  });
+});
