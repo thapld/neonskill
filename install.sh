@@ -424,7 +424,11 @@ validate_agy_fast_repo() {
   [[ -n "$val" ]] || return 1
   [[ "$val" != -* ]] || return 1
   case "$val" in
-    *$'\n'*|*$'\r'*|*$'\t'*) return 1 ;;
+    https://*|file:///*) ;;
+    *) return 1 ;;
+  esac
+  case "$val" in
+    *' '*|*$'\n'*|*$'\r'*|*$'\t'*|*';'*|*'|'*|*'&'*|*'$'*|*'`'*|*"'"*|*'"'*|*'<'*|*'>'*|*'\'*) return 1 ;;
   esac
   if printf '%s' "$val" | LC_ALL=C grep -q '[[:cntrl:]]'; then
     return 1
@@ -437,9 +441,12 @@ validate_agy_fast_ref() {
   [[ -n "$val" ]] || return 1
   [[ "$val" != -* ]] || return 1
   case "$val" in
-    *' '*|*$'\n'*|*$'\r'*|*$'\t'*) return 1 ;;
+    *'..'*|*'@{'*) return 1 ;;
   esac
   if printf '%s' "$val" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    return 1
+  fi
+  if ! printf '%s' "$val" | LC_ALL=C grep -Eq '^[A-Za-z0-9._/-]+$'; then
     return 1
   fi
   return 0
@@ -447,7 +454,7 @@ validate_agy_fast_ref() {
 
 read_agy_fast_manifest() {
   local manifest="$1"
-  [[ -f "$manifest" ]] || return 1
+  [[ ! -L "$manifest" && -f "$manifest" ]] || return 1
   if command -v node >/dev/null 2>&1; then
     node -e '
       const fs = require("fs");
@@ -476,6 +483,36 @@ except Exception:
     return $?
   fi
   return 1
+}
+
+read_agy_fast_profile() {
+  local plugin_dir="$1"
+  [[ ! -L "$plugin_dir" && -d "$plugin_dir" ]] || return 0
+  local rules_file="$plugin_dir/rules/AGENTS.md"
+  if [[ ! -L "$plugin_dir/rules" && -d "$plugin_dir/rules" && ! -L "$rules_file" && -f "$rules_file" ]]; then
+    local profile=""
+    profile="$(sed -n 's/.*<!--.*agy-fast:rules-profile=\([a-zA-Z0-9_-]\{1,\}\).*-->.*/\1/p' "$rules_file" | head -n 1 || true)"
+    if [[ -n "$profile" ]]; then
+      printf '%s' "$profile" | tr '[:upper:]' '[:lower:]'
+      return 0
+    fi
+    if grep -qi '^#[[:space:]]*agy-fast[[:space:]]\{1,\}Compact[[:space:]]\{1,\}Rules' "$rules_file"; then
+      printf 'compact'
+      return 0
+    fi
+  fi
+  local cfg_file="$plugin_dir/config.json"
+  if [[ ! -L "$cfg_file" && -f "$cfg_file" ]] && command -v node >/dev/null 2>&1; then
+    node -e '
+      const fs = require("fs");
+      try {
+        const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        const p = c && (c.rulesProfile || c.rules_profile || c.profile);
+        if (typeof p === "string" && p.trim()) console.log(p.trim().toLowerCase());
+      } catch {}
+    ' "$cfg_file" 2>/dev/null || true
+  fi
+  return 0
 }
 
 install_ripgrep_best_effort() {
@@ -552,16 +589,29 @@ install_ripgrep_best_effort() {
 
 install_agy_fast_best_effort() {
   local ag_dir="$HOME/.gemini/config"
-  local target_dir="$ag_dir/plugins/agy-fast"
-  local repo="${AGY_FAST_REPO-https://github.com/INK-Q/agy-fast.git}"
-  local ref="${AGY_FAST_REF-v0.4.1}"
+  local plugins_dir="$ag_dir/plugins"
+  local target_dir="$plugins_dir/agy-fast"
+  local default_repo="https://github.com/INK-Q/agy-fast.git"
+  local default_ref="v0.4.1"
+  local repo="${AGY_FAST_REPO-$default_repo}"
+  local ref="${AGY_FAST_REF-$default_ref}"
+  local has_explicit_ref=0
+  if [[ -n "${AGY_FAST_REF+x}" && -n "${AGY_FAST_REF}" ]]; then
+    has_explicit_ref=1
+  fi
+  local default_hint="git clone --depth 1 --branch $default_ref -- $default_repo /tmp/agy-fast && node /tmp/agy-fast/scripts/install.mjs install --rules-profile compact --swarm-rules off --auto-update off"
 
   if ! validate_agy_fast_repo "$repo"; then
-    echo "  warning: invalid AGY_FAST_REPO; skipping agy-fast install." >&2
+    echo "  warning: invalid AGY_FAST_REPO; skipping agy-fast install. Manual install: $default_hint" >&2
     return 0
   fi
   if ! validate_agy_fast_ref "$ref"; then
-    echo "  warning: invalid AGY_FAST_REF; skipping agy-fast install." >&2
+    echo "  warning: invalid AGY_FAST_REF; skipping agy-fast install. Manual install: $default_hint" >&2
+    return 0
+  fi
+
+  if [[ -L "$ag_dir" || -L "$plugins_dir" || -L "$target_dir" ]]; then
+    echo "  warning: refusing symlinked Antigravity plugin path ($target_dir); skipping agy-fast install." >&2
     return 0
   fi
 
@@ -569,9 +619,22 @@ install_agy_fast_best_effort() {
   if existing_ver="$(read_agy_fast_manifest "$target_dir/plugin.json")"; then
     local target_ver="${ref#v}"
     local installed_ver="${existing_ver#v}"
-    if [[ "$ACTION" != "update" || ( -n "$installed_ver" && "$installed_ver" == "$target_ver" ) ]]; then
+    if [[ "$ACTION" != "update" ]]; then
       echo "  agy-fast already installed${existing_ver:+ (v$existing_ver)}"
       return 0
+    fi
+    if [[ -n "$installed_ver" && -n "$target_ver" ]]; then
+      if [[ "$has_explicit_ref" -eq 0 ]]; then
+        local cmp_res=""
+        cmp_res="$(compare_semver "$installed_ver" "$target_ver" || echo "err")"
+        if [[ "$cmp_res" == "0" || "$cmp_res" == "1" ]]; then
+          echo "  agy-fast already installed${existing_ver:+ (v$existing_ver)}"
+          return 0
+        fi
+      elif [[ "$installed_ver" == "$target_ver" ]]; then
+        echo "  agy-fast already installed${existing_ver:+ (v$existing_ver)}"
+        return 0
+      fi
     fi
   fi
 
@@ -582,11 +645,18 @@ install_agy_fast_best_effort() {
 
   if (
     tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/neonskill-agy-fast-XXXXXX")" || exit 1
-    trap 'rm -rf "$tmp_dir"' EXIT
-    git clone --depth 1 --branch "$ref" -- "$repo" "$tmp_dir" </dev/null >/dev/null 2>&1 || exit 2
+    cleanup_tmp() {
+      if [[ -n "${tmp_dir:-}" && -d "$tmp_dir" ]]; then
+        rm -rf -- "$tmp_dir"
+      fi
+    }
+    trap cleanup_tmp EXIT
+    trap 'cleanup_tmp; exit 130' INT TERM HUP
+    GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git clone --depth 1 --branch "$ref" -- "$repo" "$tmp_dir" </dev/null >/dev/null 2>&1 || exit 2
+    [[ ! -L "$tmp_dir/plugin.json" && -f "$tmp_dir/plugin.json" ]] || exit 3
     read_agy_fast_manifest "$tmp_dir/plugin.json" >/dev/null || exit 3
-    [[ -f "$tmp_dir/scripts/install.mjs" ]] || exit 4
-    node "$tmp_dir/scripts/install.mjs" install --target "$target_dir" --rules-profile compact --swarm-rules off --auto-update off </dev/null >/dev/null 2>&1 || exit 5
+    [[ ! -L "$tmp_dir/scripts" && -d "$tmp_dir/scripts" && ! -L "$tmp_dir/scripts/install.mjs" && -f "$tmp_dir/scripts/install.mjs" ]] || exit 4
+    node "$tmp_dir/scripts/install.mjs" install --rules-profile compact --swarm-rules off --auto-update off </dev/null >/dev/null 2>&1 || exit 5
   ); then
     echo "  installed agy-fast ($ref, compact)"
   else
@@ -612,19 +682,47 @@ install_accelerators() {
     if [[ "$NO_AGY_FAST" -eq 1 ]]; then
       echo "[dry-run] Skipping agy-fast (--no-agy-fast)."
     else
-      local ref="${AGY_FAST_REF-v0.4.1}"
-      local target_dir="$HOME/.gemini/config/plugins/agy-fast"
-      local existing_ver=""
-      if existing_ver="$(read_agy_fast_manifest "$target_dir/plugin.json")"; then
-        local target_ver="${ref#v}"
-        local installed_ver="${existing_ver#v}"
-        if [[ "$ACTION" != "update" || ( -n "$installed_ver" && "$installed_ver" == "$target_ver" ) ]]; then
-          echo "[dry-run] agy-fast${existing_ver:+ v$existing_ver} already installed."
+      local default_repo="https://github.com/INK-Q/agy-fast.git"
+      local default_ref="v0.4.1"
+      local repo="${AGY_FAST_REPO-$default_repo}"
+      local ref="${AGY_FAST_REF-$default_ref}"
+      local has_explicit_ref=0
+      if [[ -n "${AGY_FAST_REF+x}" && -n "${AGY_FAST_REF}" ]]; then
+        has_explicit_ref=1
+      fi
+      local default_hint="git clone --depth 1 --branch $default_ref -- $default_repo /tmp/agy-fast && node /tmp/agy-fast/scripts/install.mjs install --rules-profile compact --swarm-rules off --auto-update off"
+      if ! validate_agy_fast_repo "$repo"; then
+        echo "[dry-run] warning: invalid AGY_FAST_REPO; skipping agy-fast install. Manual install: $default_hint" >&2
+      elif ! validate_agy_fast_ref "$ref"; then
+        echo "[dry-run] warning: invalid AGY_FAST_REF; skipping agy-fast install. Manual install: $default_hint" >&2
+      else
+        local target_dir="$HOME/.gemini/config/plugins/agy-fast"
+        local existing_ver=""
+        if existing_ver="$(read_agy_fast_manifest "$target_dir/plugin.json")"; then
+          local target_ver="${ref#v}"
+          local installed_ver="${existing_ver#v}"
+          local skip_existing=0
+          if [[ "$ACTION" != "update" ]]; then
+            skip_existing=1
+          elif [[ -n "$installed_ver" && -n "$target_ver" ]]; then
+            if [[ "$has_explicit_ref" -eq 0 ]]; then
+              local cmp_res=""
+              cmp_res="$(compare_semver "$installed_ver" "$target_ver" || echo "err")"
+              if [[ "$cmp_res" == "0" || "$cmp_res" == "1" ]]; then
+                skip_existing=1
+              fi
+            elif [[ "$installed_ver" == "$target_ver" ]]; then
+              skip_existing=1
+            fi
+          fi
+          if [[ "$skip_existing" -eq 1 ]]; then
+            echo "[dry-run] agy-fast${existing_ver:+ v$existing_ver} already installed."
+          else
+            echo "[dry-run] Would install agy-fast ($ref, compact profile) -> $target_dir"
+          fi
         else
           echo "[dry-run] Would install agy-fast ($ref, compact profile) -> $target_dir"
         fi
-      else
-        echo "[dry-run] Would install agy-fast ($ref, compact profile) -> $target_dir"
       fi
     fi
     return 0
@@ -1062,6 +1160,26 @@ if [[ "$ACTION" == "check" ]]; then
       else
         echo "  plugins:   none (0/$bundled_plugins_count in $PLUGIN_DEST)"
       fi
+    fi
+    if [[ "$SKILL_DEST" == "$HOME/.gemini/config/skills" ]]; then
+      agy_summary="agy-fast missing"
+      if [[ ! -L "$HOME/.gemini/config" && ! -L "$PLUGIN_DEST" && ! -L "$PLUGIN_DEST/agy-fast" ]]; then
+        if agy_chk_ver="$(read_agy_fast_manifest "$PLUGIN_DEST/agy-fast/plugin.json")"; then
+          agy_chk_prof="$(read_agy_fast_profile "$PLUGIN_DEST/agy-fast")"
+          agy_summary="agy-fast ${agy_chk_ver:+v$agy_chk_ver}${agy_chk_prof:+ ($agy_chk_prof)}"
+          [[ -n "$agy_chk_ver" ]] || agy_summary="agy-fast installed${agy_chk_prof:+ ($agy_chk_prof)}"
+        fi
+      fi
+      rg_summary="ripgrep missing"
+      if command -v rg >/dev/null 2>&1; then
+        rg_chk_ver="$(rg --version 2>/dev/null | head -n 1 | sed -n 's/.*ripgrep[[:space:]]\{1,\}v\{0,1\}\([0-9][0-9.]*\(-[A-Za-z0-9.]*\)\{0,1\}\).*/\1/p' || true)"
+        if [[ -n "$rg_chk_ver" ]]; then
+          rg_summary="ripgrep v$rg_chk_ver"
+        else
+          rg_summary="ripgrep installed"
+        fi
+      fi
+      echo "  accelerators: $agy_summary, $rg_summary"
     fi
     if [[ -n "$updated_at" ]]; then
       echo "  updatedAt: $updated_at"

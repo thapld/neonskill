@@ -690,7 +690,7 @@ test("updateAccelerators: checkOnly is strictly read-only, parses agy-fast & bre
           return { status: 0, stdout: JSON.stringify({ formulae: [], casks: [] }), stderr: "" };
         }
         if (cmd === process.execPath) {
-          assert.deepEqual(args.slice(1), ["update", "--check"]);
+          assert.deepEqual(args.slice(1), ["update", "--check", "--target", pluginDir]);
           return { status: 0, stdout: "agy-fast v0.4.1 is already up to date.\n", stderr: "" };
         }
         throw new Error(`unexpected spawn: ${cmd} ${args.join(" ")}`);
@@ -861,5 +861,388 @@ test("updateAccelerators: dryRun makes 0 spawns, kill-switch skips, update locks
     assert.equal(failRes.agyFast.status, "failed");
     assert.match(failRes.agyFast.hint, /--rules-profile compact --swarm-rules off --auto-update off/);
     assert.equal(warnings.length, 2);
+  });
+});
+
+test("F1 (Sev 1): symlinked plugin.json, scripts/, or scripts/install.mjs are rejected before reading or executing", () => {
+  withTempDir((tmpDir) => {
+    const outsideDir = path.join(tmpDir, "outside");
+    fs.mkdirSync(outsideDir, { recursive: true });
+    const evilScript = path.join(outsideDir, "evil.mjs");
+    fs.writeFileSync(evilScript, "throw new Error('SHOULD_NOT_RUN');\n", "utf8");
+    const evilManifest = path.join(outsideDir, "plugin.json");
+    fs.writeFileSync(evilManifest, JSON.stringify({ name: "agy-fast", version: "0.4.1" }), "utf8");
+
+    // Case 1: cloned repo has symlinked scripts/install.mjs -> installAccelerators must refuse to spawn node
+    const agDir1 = path.join(tmpDir, "ag1");
+    let nodeSpawned1 = false;
+    const res1 = installAccelerators({
+      antigravityDir: agDir1,
+      skipRipgrep: true,
+      env: {},
+      spawnSyncFn: (cmd, args) => {
+        if (cmd === "git") {
+          const dest = args[args.length - 1];
+          fs.mkdirSync(path.join(dest, "scripts"), { recursive: true });
+          fs.writeFileSync(path.join(dest, "plugin.json"), JSON.stringify({ name: "agy-fast", version: "0.4.1" }), "utf8");
+          fs.symlinkSync(evilScript, path.join(dest, "scripts", "install.mjs"));
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === process.execPath) {
+          nodeSpawned1 = true;
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(res1.ok, true);
+    assert.equal(res1.agyFast.status, "failed");
+    assert.equal(nodeSpawned1, false, "must NOT execute symlinked scripts/install.mjs on install");
+
+    // Case 2: cloned repo has symlinked plugin.json -> rejected
+    const agDir2 = path.join(tmpDir, "ag2");
+    let nodeSpawned2 = false;
+    const res2 = installAccelerators({
+      antigravityDir: agDir2,
+      skipRipgrep: true,
+      env: {},
+      spawnSyncFn: (cmd, args) => {
+        if (cmd === "git") {
+          const dest = args[args.length - 1];
+          fs.mkdirSync(path.join(dest, "scripts"), { recursive: true });
+          fs.symlinkSync(evilManifest, path.join(dest, "plugin.json"));
+          fs.writeFileSync(path.join(dest, "scripts", "install.mjs"), "// fake\n", "utf8");
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === process.execPath) nodeSpawned2 = true;
+        return { status: 0, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(res2.agyFast.status, "failed");
+    assert.equal(nodeSpawned2, false, "must NOT accept symlinked plugin.json");
+
+    // Case 3: installed plugin has symlinked scripts/ dir or scripts/install.mjs -> update & checkOnly refuse
+    const agDir3 = path.join(tmpDir, "ag3");
+    const pluginDir3 = writeFakeAgyFastPlugin(agDir3, { version: "0.4.1", profile: "compact" });
+    fs.mkdirSync(path.join(pluginDir3, "scripts"), { recursive: true });
+    fs.symlinkSync(evilScript, path.join(pluginDir3, "scripts", "install.mjs"));
+    let nodeSpawned3 = false;
+    const chk3 = updateAccelerators({
+      antigravityDir: agDir3,
+      checkOnly: true,
+      skipRipgrep: true,
+      env: {},
+      spawnSyncFn: (cmd) => {
+        if (cmd === process.execPath) nodeSpawned3 = true;
+        return { status: 0, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(nodeSpawned3, false, "must NOT execute symlinked scripts/install.mjs on checkOnly");
+    assert.ok(chk3.agyFast.reason, "checkOnly must surface symlink refusal reason");
+
+    let nodeSpawned4 = false;
+    const up3 = updateAccelerators({
+      antigravityDir: agDir3,
+      skipRipgrep: true,
+      env: {},
+      spawnSyncFn: (cmd) => {
+        if (cmd === process.execPath) nodeSpawned4 = true;
+        return { status: 0, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(up3.agyFast.status, "failed");
+    assert.equal(nodeSpawned4, false, "must NOT execute symlinked scripts/install.mjs on update");
+
+    // Case 4: inspectAccelerators rejects symlinked plugin.json
+    const agDir4 = path.join(tmpDir, "ag4");
+    const pluginDir4 = path.join(agDir4, "plugins", "agy-fast");
+    fs.mkdirSync(pluginDir4, { recursive: true });
+    fs.symlinkSync(evilManifest, path.join(pluginDir4, "plugin.json"));
+    const insp = inspectAccelerators({
+      antigravityDir: agDir4,
+      env: {},
+      spawnSyncFn: () => ({ status: 1, stdout: "", stderr: "" }),
+    });
+    assert.equal(insp.agyFast.installed, false, "inspectAccelerators must ignore symlinked plugin.json");
+  });
+});
+
+test("F2 (Sev 2): omits --target for default global ~/.gemini/config/plugins/agy-fast and passes --target only for custom dirs", () => {
+  withTempDir((tmpDir) => {
+    const fakeHome = path.join(tmpDir, "home");
+    const globalAgDir = path.join(fakeHome, ".gemini", "config");
+    fs.mkdirSync(globalAgDir, { recursive: true });
+
+    let installArgs = null;
+    installAccelerators({
+      antigravityDir: globalAgDir,
+      skipRipgrep: true,
+      env: { HOME: fakeHome },
+      spawnSyncFn: (cmd, args) => {
+        if (cmd === "git") {
+          const dest = args[args.length - 1];
+          fs.mkdirSync(path.join(dest, "scripts"), { recursive: true });
+          fs.writeFileSync(path.join(dest, "plugin.json"), JSON.stringify({ name: "agy-fast", version: "0.4.1" }), "utf8");
+          fs.writeFileSync(path.join(dest, "scripts", "install.mjs"), "// fake\n", "utf8");
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        if (cmd === process.execPath) {
+          installArgs = args.slice(1);
+          writeFakeAgyFastPlugin(globalAgDir, { version: "0.4.1", profile: "compact" });
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(installArgs.includes("--target"), false, "default global install must omit --target");
+
+    const pluginDir = path.join(globalAgDir, "plugins", "agy-fast");
+    fs.mkdirSync(path.join(pluginDir, "scripts"), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, "scripts", "install.mjs"), "// fake\n", "utf8");
+
+    let upgradeArgs = null;
+    let checkArgs = null;
+    updateAccelerators({
+      antigravityDir: globalAgDir,
+      skipRipgrep: true,
+      env: { HOME: fakeHome },
+      spawnSyncFn: (cmd, args) => {
+        if (cmd === process.execPath) {
+          upgradeArgs = args.slice(1);
+          return { status: 0, stdout: "", stderr: "" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(upgradeArgs.includes("--target"), false, "default global update must omit --target");
+
+    updateAccelerators({
+      antigravityDir: globalAgDir,
+      checkOnly: true,
+      skipRipgrep: true,
+      env: { HOME: fakeHome },
+      spawnSyncFn: (cmd, args) => {
+        if (cmd === process.execPath) {
+          checkArgs = args.slice(1);
+          return { status: 0, stdout: "agy-fast v0.4.1 is already up to date.\n", stderr: "" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(checkArgs.includes("--target"), false, "default global checkOnly must omit --target");
+  });
+});
+
+test("F3 (Sev 2): checkOnly passes --target for custom dir and parses branch/prerelease/locked messages accurately", () => {
+  withTempDir((tmpDir) => {
+    const emptyHome = path.join(tmpDir, "empty-home");
+    const customAgDir = path.join(tmpDir, "custom-ag");
+    fs.mkdirSync(emptyHome, { recursive: true });
+    const pluginDir = writeFakeAgyFastPlugin(customAgDir, { version: "0.4.1", profile: "compact" });
+    fs.mkdirSync(path.join(pluginDir, "scripts"), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, "scripts", "install.mjs"), "// fake\n", "utf8");
+
+    let seenArgs = null;
+    const branchRes = updateAccelerators({
+      antigravityDir: customAgDir,
+      checkOnly: true,
+      skipRipgrep: true,
+      env: { HOME: emptyHome },
+      spawnSyncFn: (cmd, args) => {
+        if (cmd === process.execPath) {
+          seenArgs = args.slice(1);
+          return { status: 0, stdout: "Update available on branch 'main'.\nCommit : abc123456789\n", stderr: "" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.deepEqual(seenArgs, ["update", "--check", "--target", pluginDir]);
+    assert.equal(branchRes.agyFast.status, "update_available");
+    assert.equal(branchRes.agyFast.latest, "main");
+
+    const preRes = updateAccelerators({
+      antigravityDir: customAgDir,
+      checkOnly: true,
+      skipRipgrep: true,
+      env: { HOME: emptyHome },
+      spawnSyncFn: () => ({ status: 0, stdout: "Update available: v0.4.1 -> v0.5.0-rc.1.\n", stderr: "" }),
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(preRes.agyFast.status, "update_available");
+    assert.equal(preRes.agyFast.latest, "0.5.0-rc.1");
+
+    const lockedRes = updateAccelerators({
+      antigravityDir: customAgDir,
+      checkOnly: true,
+      skipRipgrep: true,
+      env: { HOME: emptyHome },
+      spawnSyncFn: () => ({ status: 0, stdout: "Another update check is already in progress.\n", stderr: "" }),
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.ok(lockedRes.agyFast.reason && /already in progress/i.test(lockedRes.agyFast.reason));
+  });
+});
+
+test("F4 (Sev 2): installAccelerators({ update: true }) never silently downgrades newer agy-fast when AGY_FAST_REF is unset", () => {
+  withTempDir((tmpDir) => {
+    const agDir = path.join(tmpDir, ".gemini", "config");
+    writeFakeAgyFastPlugin(agDir, { version: "0.5.0", profile: "compact" });
+    let spawned = false;
+    const res = installAccelerators({
+      antigravityDir: agDir,
+      update: true,
+      skipRipgrep: true,
+      env: {},
+      spawnSyncFn: () => {
+        spawned = true;
+        return { status: 0, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.agyFast.status, "already_installed");
+    assert.equal(res.agyFast.version, "0.5.0");
+    assert.equal(spawned, false, "must NOT downgrade 0.5.0 back to v0.4.1");
+  });
+});
+
+test("F5 (Sev 2): strict AGY_FAST_REPO/AGY_FAST_REF validation blocks http/metachars, protects dryRun, and never leaks untrusted values in hints", () => {
+  withTempDir((tmpDir) => {
+    const agDir = path.join(tmpDir, ".gemini", "config");
+    const badRepos = [
+      "http://evil.example/repo.git",
+      "https://evil.example/repo.git;echo INJECTED",
+      "https://evil.example/repo.git|id",
+      "https://evil.example/repo.git&id",
+      "https://evil.example/$(whoami).git",
+      "https://evil.example/`id`.git",
+      "https://evil.example/repo with spaces.git",
+    ];
+    for (const badRepo of badRepos) {
+      let spawned = false;
+      const res = installAccelerators({
+        antigravityDir: agDir,
+        skipRipgrep: true,
+        env: { AGY_FAST_REPO: badRepo },
+        spawnSyncFn: () => {
+          spawned = true;
+          return { status: 0, stdout: "", stderr: "" };
+        },
+        logger: { log: () => {}, warn: () => {} },
+      });
+      assert.equal(res.agyFast.status, "failed", `must reject repo: ${badRepo}`);
+      assert.equal(spawned, false, `must not spawn for repo: ${badRepo}`);
+      assert.doesNotMatch(res.agyFast.hint || "", /evil\.example|INJECTED|whoami|\$\(/);
+      assert.match(res.agyFast.hint || "", /https:\/\/github\.com\/INK-Q\/agy-fast\.git/);
+    }
+
+    const badRefs = ["v0.4.1;id", "v0.4.1$(id)", "main..evil", "ref@{0}", "-evil"];
+    for (const badRef of badRefs) {
+      let spawned = false;
+      const res = installAccelerators({
+        antigravityDir: agDir,
+        skipRipgrep: true,
+        env: { AGY_FAST_REF: badRef },
+        spawnSyncFn: () => {
+          spawned = true;
+          return { status: 0, stdout: "", stderr: "" };
+        },
+        logger: { log: () => {}, warn: () => {} },
+      });
+      assert.equal(res.agyFast.status, "failed", `must reject ref: ${badRef}`);
+      assert.equal(spawned, false, `must not spawn for ref: ${badRef}`);
+      assert.doesNotMatch(res.agyFast.hint || "", /;id|\$\(|@\{|\.\./);
+    }
+
+    // dryRun must validate before printing untrusted AGY_FAST_REF
+    const dryLogs = [];
+    const dryRes = installAccelerators({
+      antigravityDir: agDir,
+      dryRun: true,
+      skipRipgrep: true,
+      env: { AGY_FAST_REF: "v0.4.1\x1b[31m\ninjected" },
+      spawnSyncFn: () => {
+        throw new Error("must not spawn");
+      },
+      logger: { log: (m) => dryLogs.push(String(m)), warn: (m) => dryLogs.push(String(m)) },
+    });
+    assert.equal(dryRes.agyFast.status, "failed");
+    assert.ok(dryLogs.every((l) => !l.includes("\x1b[31m") && !l.includes("injected")));
+  });
+});
+
+test("F6 (Sev 2): non-interactive brew outdated/git clone env and zero-spawn checkOnly+dryRun", () => {
+  withTempDir((tmpDir) => {
+    const agDir = path.join(tmpDir, ".gemini", "config");
+    const pluginDir = writeFakeAgyFastPlugin(agDir, { version: "0.4.1", profile: "compact" });
+    fs.mkdirSync(path.join(pluginDir, "scripts"), { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, "scripts", "install.mjs"), "// fake\n", "utf8");
+
+    // 1. checkOnly + dryRun -> 0 spawns!
+    let checkDrySpawns = 0;
+    const cdRes = updateAccelerators({
+      antigravityDir: agDir,
+      checkOnly: true,
+      dryRun: true,
+      platform: "darwin",
+      env: {},
+      spawnSyncFn: () => {
+        checkDrySpawns++;
+        return { status: 0, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(cdRes.ok, true);
+    assert.equal(cdRes.dryRun, true);
+    assert.equal(checkDrySpawns, 0, "checkOnly + dryRun must make 0 subprocess spawns");
+
+    // 2. checkRipgrepOutdated passes NONINTERACTIVE=1 and HOMEBREW_NO_AUTO_UPDATE=1
+    let outdatedEnv = null;
+    updateAccelerators({
+      antigravityDir: agDir,
+      checkOnly: true,
+      skipAgyFast: true,
+      platform: "darwin",
+      env: { PATH: "/usr/bin:/bin" },
+      spawnSyncFn: (cmd, args, opts) => {
+        if (cmd === "rg") return { status: 0, stdout: "ripgrep 14.1.0\n", stderr: "" };
+        if (cmd === "brew" && args[0] === "--version") return { status: 0, stdout: "Homebrew 7.0.0\n", stderr: "" };
+        if (cmd === "brew" && args[0] === "outdated") {
+          outdatedEnv = opts.env;
+          return { status: 0, stdout: JSON.stringify({ formulae: [], casks: [] }), stderr: "" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(outdatedEnv.NONINTERACTIVE, "1");
+    assert.equal(outdatedEnv.HOMEBREW_NO_AUTO_UPDATE, "1");
+
+    // 3. git clone passes GIT_TERMINAL_PROMPT=0 and GCM_INTERACTIVE=never
+    const agDirClone = path.join(tmpDir, "ag-clone");
+    let gitEnv = null;
+    installAccelerators({
+      antigravityDir: agDirClone,
+      skipRipgrep: true,
+      env: { PATH: "/usr/bin:/bin" },
+      spawnSyncFn: (cmd, args, opts) => {
+        if (cmd === "git") {
+          gitEnv = opts.env;
+          return { status: 128, stdout: "", stderr: "offline" };
+        }
+        return { status: 1, stdout: "", stderr: "" };
+      },
+      logger: { log: () => {}, warn: () => {} },
+    });
+    assert.equal(gitEnv.GIT_TERMINAL_PROMPT, "0");
+    assert.equal(gitEnv.GCM_INTERACTIVE, "never");
   });
 });

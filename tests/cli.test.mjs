@@ -827,5 +827,35 @@ test("v3.2.5 CLI: neonskill update --check --json, --dry-run, neon-update alias,
     const conflictRes = runCli(["update", "--project", projectDir, "--target", "all"], env);
     assert.notEqual(conflictRes.status, 0);
     assert.match(conflictRes.stderr, /--project cannot be combined/);
+
+    // 7. F7: bare `neonskill update` updates only already-installed global targets (not creating ~/.claude, ~/.codex, ~/.agents)
+    const soloHome = path.join(homeDir, "..", "solo-home");
+    const soloEnv = makeEnv(soloHome);
+    assert.equal(runCli(["--antigravity"], soloEnv).status, 0);
+    const bareUp = runCli(["update", "--json"], soloEnv);
+    assert.equal(bareUp.status, 0, bareUp.stderr);
+    const barePayload = JSON.parse(bareUp.stdout);
+    assert.equal(barePayload.targets.length, 1);
+    assert.equal(barePayload.targets[0].id, "antigravity");
+    assert.equal(fs.existsSync(path.join(soloHome, ".claude")), false);
+    assert.equal(fs.existsSync(path.join(soloHome, ".codex")), false);
+    assert.equal(fs.existsSync(path.join(soloHome, ".agents")), false);
+
+    // 8. F7: install.sh --check prints accelerators: line under Antigravity
+    const agDir = path.join(soloHome, ".gemini", "config");
+    fs.mkdirSync(path.join(agDir, "plugins", "agy-fast", "rules"), { recursive: true });
+    fs.writeFileSync(
+      path.join(agDir, "plugins", "agy-fast", "plugin.json"),
+      JSON.stringify({ name: "agy-fast", version: "0.4.1" }),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(agDir, "plugins", "agy-fast", "rules", "AGENTS.md"),
+      "<!-- agy-fast:rules-profile=compact -->\n",
+      "utf8"
+    );
+    const shChk = runBashInstall(["--check", "--antigravity"], soloEnv);
+    assert.equal(shChk.status, 0, shChk.stderr);
+    assert.match(shChk.stdout, /accelerators:\s+agy-fast v0\.4\.1 \(compact\), ripgrep /);
   });
 });

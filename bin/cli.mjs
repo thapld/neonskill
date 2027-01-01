@@ -1312,7 +1312,9 @@ function handleRoutingCommand(args) {
 function printUpdateUsage() {
   console.log(`Usage:
   neonskill update [--check] [--dry-run] [--json] [--target all|antigravity|orca|claude|codex] [--project <dir>] [--no-agy-fast] [--no-ripgrep] [--no-accelerators] [--with-eval-plugin] [--without-eval-plugin] [--force] [--no-agents] [--no-plugins]
-  neon-update [same flags]`);
+  neon-update [same flags]
+
+Defaults to currently installed global targets (or all 4 if none are installed); pass --target all to install/update all 4 global targets.`);
 }
 
 function buildUpdateTargetStatus(t, availableSkills, availableAgents, availablePlugins, latestVersion) {
@@ -1761,10 +1763,18 @@ async function handleUpdateCommand(args) {
   const availablePlugins = getAvailablePlugins();
   const standardTargets = buildStandardTargets(projectDir);
   const mode = sawProjectFlag ? "project" : "global";
-  const destTargets =
-    mode === "project"
-      ? [standardTargets.projectTarget]
-      : resolveGlobalTargets(target, standardTargets);
+  let destTargets;
+  if (mode === "project") {
+    destTargets = [standardTargets.projectTarget];
+  } else if (sawTargetFlag) {
+    destTargets = resolveGlobalTargets(target, standardTargets);
+  } else {
+    const allGlobal = resolveGlobalTargets("all", standardTargets);
+    const detected = allGlobal.filter((t) =>
+      isTargetInstalled(t, availablePlugins)
+    );
+    destTargets = detected.length > 0 ? detected : allGlobal;
+  }
   const antigravityGlobal = destTargets.find(
     (t) => t.id === "antigravity" && t.mode === "global"
   );
@@ -2422,13 +2432,23 @@ async function main() {
       });
 
       if (targetInfo.id === "antigravity" && targetInfo.mode === "global" && !onlyList && !skipAccelerators) {
-        installAccelerators({
-          antigravityDir: targetInfo.antigravityDir,
-          dryRun,
-          update: action === "update",
-          skipAgyFast,
-          skipRipgrep,
-        });
+        if (action === "update") {
+          updateAccelerators({
+            antigravityDir: targetInfo.antigravityDir,
+            dryRun,
+            checkOnly: false,
+            skipAgyFast,
+            skipRipgrep,
+          });
+        } else {
+          installAccelerators({
+            antigravityDir: targetInfo.antigravityDir,
+            dryRun,
+            update: false,
+            skipAgyFast,
+            skipRipgrep,
+          });
+        }
       }
     }
   }
