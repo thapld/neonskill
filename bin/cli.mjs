@@ -18,7 +18,7 @@ import {
   runGateSpec,
 } from "../lib/gate.mjs";
 import { formatMeditateReport, runGateMeditate } from "../lib/meditate.mjs";
-import { buildLiveRoutingReport } from "../lib/routing.mjs";
+import { CARBON_HARD_QUOTAS, buildLiveRoutingReport } from "../lib/routing.mjs";
 import { getRunStatus, resumeRun, startRun } from "../lib/runner.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1293,11 +1293,16 @@ function handleRoutingCommand(args) {
       Array.isArray(dc.securityAdvisors) && dc.securityAdvisors.length > 0
         ? dc.securityAdvisors.map((a) => `${a.provider}:${a.model} (${a.effort})`).join(", ")
         : "none";
+    const q = report.carbonQuotas || dc.carbonQuotas || CARBON_HARD_QUOTAS;
     console.log(`  Lead:                ${lead}`);
     console.log(`  Challenger:          ${challenger}`);
     console.log(`  Cross-Provider:      ${cross}`);
     console.log(`  Max Rounds:          ${dc.maxRounds ?? 2}`);
-    console.log(`  Security Advisors:   ${advisors}`);
+    console.log(`  Security Advisors:   ${advisors} (prefer claude:fable <${q.claudeFableWeeklyQuotaCeilingPct}% weekly)`);
+    console.log(
+      `  Carbon hard limits:  <=${q.maxRunsPerDeliverable} run/PR, <=${q.maxToolCalls} tool calls, <=${q.maxScopedFiles} files or git diff; re-verify on ${q.reverifyModel}`
+    );
+    console.log(`  Carbon banned tasks: ${q.bannedTaskClasses.join(", ")}`);
   } else {
     console.log("  unavailable");
   }

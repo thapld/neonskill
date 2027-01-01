@@ -1,4 +1,4 @@
-# `neonskill` v3.2.5 — Cheatsheet 1 Trang & Troubleshooting
+# `neonskill` v3.2.6 — Cheatsheet 1 Trang & Troubleshooting
 
 > **In ra terminal bất kỳ lúc nào:** `node bin/cli.mjs --cheatsheet` (hoặc `npx github:thapld/neonskill --cheatsheet`) · **Playbook đầy đủ:** [docs/GUIDE.md](./GUIDE.md) (`--guide`)
 
@@ -6,7 +6,7 @@
 
 ## 1. Prompt Copy-Paste Theo Từng Pha
 
-> Áp dụng 5 tier theo `available ∩ allowed` + **3 mức `Undo Cost:`** (`one-click` miễn Design Council/Carbon, 1 Helium worker; `cleanup` Design Council không Carbon; `no-undo` full Design Council + T5 Security + owner sign-off). **`gemini-4-carbon`** là dao mổ **Tier 5 Security / Adversarial Audit** (`$4/$20`, max `high`, cấm đặt vào Tier 1–3 hoặc non-security fallback/review; non-security single-provider fallback dùng fresh `gemini-4-neon high`). Tier 3 fallback: Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Mọi `worker-start` phải truyền `--model` và `--effort`. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+> Áp dụng 5 tier theo `available ∩ allowed` + **3 mức `Undo Cost:`** (`one-click` miễn Design Council/Carbon; `cleanup` Design Council không Carbon; `no-undo` full Design Council + T5 Security cuối + owner sign-off) + **5 hard quota `v3.2.6`**: ưu tiên **`claude:fable · high` (`< 90%` weekly) TRƯỚC** `gemini-4-carbon · high` (fallback duy nhất cho `no-undo`/bảo mật cốt lõi **SAU KHI** `Neon`/`Helium` review & `gate diff` xanh; **`<= 1` run/PR**, **`<= 60` tool calls**, **`<= 15` file hoặc `git diff`**, cấm lặp `R1 -> R2 -> R3`/Plan+Review/`ci`/`e2e`/`lint`/`ui`/`build`/`tooling`; Plan Council không auto-attach Carbon; re-verify trên `gemini-4-neon · high`). Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
 **Snippet `AGENTS.md` `Allowed Models` (copy-paste, giữ tĩnh 100% — vd `Gemini Helium + Claude Opus / Codex`):**
 ```markdown
@@ -15,7 +15,7 @@
 - Tier 2 (light ops): Helium low/medium → Claude sonnet low → Codex (latest live sol, else latest live e.g. gpt-6-luna) medium.
 - Tier 3 (execution, fixes): Helium medium/high → Claude sonnet high → Codex (latest live sol, else latest live e.g. gpt-6-luna) high.
 - Tier 4 (plan, Design Council, coordinate, review, eval): Neon high → Claude opus high → Codex (latest live sol/astra, else latest live e.g. gpt-6-luna) high.
-- Tier 5 Security / Adversarial Audit: gemini-4-carbon high (max live effort, never xhigh) + Claude fable high–xhigh.
+- Tier 5 Security / Adversarial Audit: Claude fable high (<90% weekly, preferred FIRST) → fallback gemini-4-carbon high (<=1 run/PR, <=60 tool calls, <=15 files or git diff; NEVER xhigh, NEVER Plan+Review, NEVER ci/e2e/lint/ui/build/tooling; re-verify fixes on gemini-4-neon high).
 - Tier 5 Hard Escalation: Claude opus xhigh → Neon xhigh → Codex latest live xhigh.
 - Latest-in-Family rule: always use the latest live version per family (`neonskill routing check` or `orca agent models --agent <id>`); never invoke superseded older versions (e.g. claude-opus-4-6, claude-opus-5-5, gpt-5.6-*, gemini-4-hydrogen).
 - Keep BOTH Neon and Carbon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.

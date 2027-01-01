@@ -1,4 +1,4 @@
-# Cẩm nang vận hành `neonskill` v3.2.5 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.2.6 (Playbook từ A → Z)
 
 > **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **12 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
@@ -28,7 +28,7 @@
 | 2 | Init, cleanup, ship, merge, handoff | Helium low/medium | `sonnet` low | `sol` nếu live, else latest live (`gpt-6-luna`) medium |
 | 3 | Slice, fix, workers | Helium medium/high | `sonnet` high | `sol` nếu live, else latest live (`gpt-6-luna`) high |
 | 4 | Plan, Design Council, coordinator, review, verifier, eval | Neon high | `opus` high | `sol`/`astra` nếu live, else latest live (`gpt-6-luna`) high |
-| 5 (Security Audit) | Audit bảo mật / adversarial (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes) | `gemini-4-carbon` high *(max — cấm `xhigh`)* | `fable` high–xhigh | — |
+| 5 (Security Audit) | Audit bảo mật cuối cho `no-undo` (`auth`, `billing`, `wallet`, `DB migration`, `crypto`, `multi-tenant`, destructive deletes; **cấm** `ci`, `e2e`, `lint`, `ui`, `build`, `tooling`) | `gemini-4-carbon` high *(fallback khi Claude >= 90% weekly; `<= 1` run/PR, `<= 60` tool calls, `<= 15` file/diff; cấm `xhigh`)* | `fable` high *(ưu tiên ĐẦU TIÊN khi Claude `< 90%` weekly)* | — |
 | 5 (Hard Escalation) | Bug kẹt sau 2 lần, `/boost` | Neon xhigh | `opus` xhigh | `sol`/`astra` nếu live, else latest live (`gpt-6-luna`) xhigh |
 
 ### 1.2 Cấu hình `Allowed Models` và fallback
@@ -41,14 +41,14 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing
 - Tier 2 (light ops): Helium low/medium → Claude sonnet low → Codex (latest live sol, else latest live e.g. gpt-6-luna) medium.
 - Tier 3 (execution, fixes): Helium medium/high → Claude sonnet high → Codex (latest live sol, else latest live e.g. gpt-6-luna) high.
 - Tier 4 (plan, Design Council, coordinate, review, eval): Neon high → Claude opus high → Codex (latest live sol/astra, else latest live e.g. gpt-6-luna) high.
-- Tier 5 Security / Adversarial Audit: gemini-4-carbon high (max live effort, never xhigh) + Claude fable high–xhigh.
+- Tier 5 Security / Adversarial Audit: Claude fable high (<90% weekly, preferred FIRST) → fallback gemini-4-carbon high (<=1 run/PR, <=60 tool calls, <=15 files or git diff; NEVER xhigh, NEVER Plan+Review, NEVER ci/e2e/lint/ui/build/tooling; re-verify fixes on gemini-4-neon high).
 - Tier 5 Hard Escalation: Claude opus xhigh → Neon xhigh → Codex latest live xhigh.
 - Latest-in-Family rule: always use the latest live version per family (`neonskill routing check` or `orca agent models --agent <id>`); never invoke superseded older versions (e.g. claude-opus-4-6, claude-opus-5-5, gpt-5.6-*, gemini-4-hydrogen).
 - Keep BOTH Neon and Carbon out of Tiers 1–3. Reviewers must use a different provider or model than the builder. Exclude unlisted or unavailable models and providers. Stop if no eligible option remains.
 - For every Orca worker-start, pass --agent, --model, and --effort explicitly. Use standalone Claude (`opus`/`sonnet`/`fable`/`haiku`) or Codex when Antigravity quota is exhausted.
 ```
 
-> **Ghi chú `v3.2.3`:** **`gemini-4-carbon`** là dao mổ chuyên biệt cho **Tier 5 Security / Adversarial Audit** (`$4/$20`, max effort `high`, không hỗ trợ `xhigh`) cùng `claude:fable` — **chỉ** dùng cho `no-undo`/security (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes). Với spec non-security khi fallback 1 provider, **Tier 4 Design Council** dùng fresh **`gemini-4-neon (high)`** / **`claude:opus (high)`** thay vì Carbon/Fable. Header tùy chọn **`Undo Cost: one-click | cleanup | no-undo`** trong `SPEC.md`: `one-click` miễn cảnh báo thiếu `Design Council:` (1 Helium worker + test, không swarm/Carbon), `cleanup` giữ cảnh báo chuẩn (không Carbon), `no-undo` cảnh báo yêu cầu Design Council + T5 Security + owner sign-off nếu thiếu/`skipped`. **`gemini-helium`** tiếp tục là model Gemini chính cho Tier 1–3.
+> **Ghi chú `v3.2.6` (5 Hard Carbon & Design Council Quotas):** (1) Tối đa **`<= 1` lượt `gemini-4-carbon · high` / deliverable hoặc PR** (chỉ cho `no-undo`/bảo mật cốt lõi `auth`, `billing`, `wallet`, `DB migration`, `crypto`, `multi-tenant`, destructive deletes, **SAU KHI** `Neon`/`Helium` review & `neonskill gate diff` xanh); (2) **Cấm** lặp Carbon `R1 -> R2 -> R3`, cấm dùng cả `Plan` lẫn `Review`, cấm gọi Carbon cho `ci`, `e2e`, `lint`, `ui`, `build`, `tooling`; (3) **Plan Design Council không auto-attach Carbon** (single-provider fallback luôn giữ fresh **`gemini-4-neon (high)`** / **`claude:opus (high)`**); (4) **Khóa phạm vi hẹp & `<= 60` tool calls** (chỉ `git diff origin/main...HEAD` hoặc `<= 15` file nhạy cảm; fix trên `gemini-helium`, delta re-verify trên `gemini-4-neon · high`); (5) **Ưu tiên `claude:fable · high` (`< 90%` weekly) TRƯỚC** `antigravity:gemini-4-carbon · high`. Header `Undo Cost: one-click | cleanup | no-undo` trong `SPEC.md`: `one-click` miễn `Design Council:` & Carbon, `cleanup` giữ cảnh báo chuẩn (không Carbon), `no-undo` cảnh báo yêu cầu Design Council + T5 Security cuối + owner sign-off. **`gemini-helium`** tiếp tục là model Gemini chính cho Tier 1–3.
 
 ### 1.3 Các Artifact cốt lõi & Vòng đời
 

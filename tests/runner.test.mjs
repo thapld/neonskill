@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  CARBON_HARD_QUOTAS,
   auditModelStaleness,
   buildLiveRoutingReport,
   clampEffortForModel,
@@ -21,6 +22,7 @@ import {
 import { parseCouncilCritique, parseCouncilRebuttal, parseOpenTradeOffs } from "../lib/review-parser.mjs";
 import { createDriver, parseStructuredOutput } from "../lib/drivers.mjs";
 import {
+  buildCouncilSecurityPrompt,
   getRunStatePath,
   getRunStatus,
   loadRunState,
@@ -2437,8 +2439,9 @@ test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback
   assert.equal(cross.fallbackReason, null);
   assert.deepEqual(
     cross.securityAdvisors.map((a) => `${a.provider}:${a.model}:${a.effort}`),
-    ["antigravity:gemini-4-carbon:high", "claude:claude-fable-5-2:high"]
+    ["claude:claude-fable-5-2:high", "antigravity:gemini-4-carbon:high"]
   );
+  assert.deepEqual(cross.carbonQuotas, CARBON_HARD_QUOTAS);
 
   // preferredLead = claude -> Opus Lead + Neon Challenger
   const swapped = resolveDesignCouncil({ catalogs, preferredLead: "claude:opus" });
@@ -2473,7 +2476,7 @@ test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback
   assert.equal(agyNonSec.crossProvider, false);
   assert.ok(agyNonSec.fallbackReason);
 
-  // Soft Fallback (antigravity only, securitySensitive: true) -> Carbon high challenges Neon
+  // Soft Fallback (antigravity only, securitySensitive: true) -> Plan Challenger stays fresh Neon high (NO auto-Carbon in Plan!)
   const agySec = resolveDesignCouncil({
     catalogs,
     availableProviders: ["antigravity"],
@@ -2481,11 +2484,15 @@ test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback
   });
   assert.equal(agySec.lead.model, "gemini-4-neon");
   assert.equal(agySec.challenger.provider, "antigravity");
-  assert.equal(agySec.challenger.model, "gemini-4-carbon");
+  assert.equal(agySec.challenger.model, "gemini-4-neon");
   assert.equal(agySec.challenger.effort, "high");
   assert.equal(agySec.challenger.freshContext, true);
   assert.equal(agySec.crossProvider, false);
   assert.ok(agySec.fallbackReason);
+  assert.deepEqual(
+    agySec.securityAdvisors.map((a) => `${a.provider}:${a.model}:${a.effort}`),
+    ["antigravity:gemini-4-carbon:high"]
+  );
 
   // Soft Fallback (antigravity only, securitySensitive: true, Carbon unavailable) -> fresh Neon high
   const agySecNoCarbon = resolveDesignCouncil({
@@ -2505,18 +2512,22 @@ test("v3.2.0 routing: resolveDesignCouncil handles cross-provider, soft fallback
   assert.equal(claudeOnly.crossProvider, false);
   assert.ok(claudeOnly.fallbackReason);
 
-  // Soft Fallback (claude only, securitySensitive: true) -> Fable high challenges Opus
+  // Soft Fallback (claude only, securitySensitive: true) -> Plan Challenger stays fresh Opus high (no auto-Fable in Plan)
   const claudeSec = resolveDesignCouncil({
     catalogs,
     availableProviders: ["claude"],
     securitySensitive: true,
   });
   assert.equal(claudeSec.lead.model, "claude-opus-5-6");
-  assert.equal(claudeSec.challenger.model, "claude-fable-5-2");
+  assert.equal(claudeSec.challenger.model, "claude-opus-5-6");
   assert.equal(claudeSec.challenger.effort, "high");
   assert.equal(claudeSec.challenger.freshContext, true);
   assert.equal(claudeSec.crossProvider, false);
   assert.ok(claudeSec.fallbackReason);
+  assert.deepEqual(
+    claudeSec.securityAdvisors.map((a) => `${a.provider}:${a.model}:${a.effort}`),
+    ["claude:claude-fable-5-2:high"]
+  );
 
   // Soft Fallback (single model allowed) -> same model fresh context
   const singleModel = resolveDesignCouncil({
@@ -2639,8 +2650,10 @@ test("F5 (v3.2.3 audit): startRun and resumeRun propagate securityAudit to singl
         gate_ship: () => ({ ok: true, prBody: "ok" }),
       },
     });
-    assert.equal(resumedSec.council.challenger.model, "gemini-4-carbon");
+    assert.equal(resumedSec.council.challenger.model, "gemini-4-neon");
     assert.equal(resumedSec.council.challenger.effort, "high");
+    assert.equal(resumedSec.council.securityAdvisors[0].model, "gemini-4-carbon");
+    assert.equal(resumedSec.council.securityAdvisors[0].effort, "high");
   });
 });
 
@@ -2860,7 +2873,7 @@ test("v3.2.0 runner --council: R1 converged, R1->R2 converged, R2 disagree cap, 
     assert.match(failed.haltReason, /failed closed/i);
   });
 
-  // (e) --security-audit invokes T5 Security Specialist (gemini-4-carbon high)
+  // (e) --security-audit prefers T5 Security Specialist claude:fable high ahead of gemini-4-carbon high
   withTempDir((repo) => {
     let seenAdvisor = null;
     const run = startRun(repo, {
@@ -2893,7 +2906,7 @@ test("v3.2.0 runner --council: R1 converged, R1->R2 converged, R2 disagree cap, 
       },
     });
     assert.ok(seenAdvisor);
-    assert.equal(seenAdvisor.model, "gemini-4-carbon");
+    assert.equal(seenAdvisor.model, "claude-fable-5-2");
     assert.equal(seenAdvisor.effort, "high");
     assert.equal(run.council.securityDone, true);
     assert.equal(run.council.status, "converged");
@@ -3686,7 +3699,7 @@ test("F24 & F25 (R2 audit): Orca missing file fails closed, F5 all 4 cases, pref
     assert.equal(cleared.stage, "waiting_gate2");
   });
 
-  // F25: Security specialist empty reply under direct driver falls back to second specialist advisor (claude:fable)
+  // F25: Security specialist empty reply under direct driver prefers claude:fable first and falls back to gemini-4-carbon
   withTempDir((repo) => {
     const specRel = "docs/specs/f25/SPEC.md";
     fs.mkdirSync(path.join(repo, "docs/specs/f25"), { recursive: true });
@@ -3698,10 +3711,10 @@ test("F24 & F25 (R2 audit): Orca missing file fails closed, F5 all 4 cases, pref
         const prompt = args.join(" ");
         modelsCalled.push(model);
         if (/T5 Security Specialist Audit/i.test(prompt)) {
-          if (model === "gemini-4-carbon") {
-            return { status: 0, stdout: "", stderr: "" }; // empty reply from Carbon
-          }
           if (model === "claude-fable-5-2") {
+            return { status: 0, stdout: "", stderr: "" }; // empty reply from Fable
+          }
+          if (model === "gemini-4-carbon") {
             return { status: 0, stdout: JSON.stringify({ result: "No security issues.\nVERDICT: CONVERGED\n" }), stderr: "" };
           }
         }
@@ -3729,8 +3742,9 @@ test("F24 & F25 (R2 audit): Orca missing file fails closed, F5 all 4 cases, pref
         gate_ship: () => ({ ok: true, prBody: "ok" }),
       },
     });
-    assert.ok(modelsCalled.includes("gemini-4-carbon"), "must try primary security advisor first");
-    assert.ok(modelsCalled.includes("claude-fable-5-2"), "F25: must fall back to second specialist on empty reply");
+    assert.equal(modelsCalled[0], "claude-fable-5-2", "must try primary security advisor (claude:fable) first");
+    assert.ok(modelsCalled.includes("gemini-4-carbon"), "F25: must fall back to gemini-4-carbon on empty reply");
+    assert.equal(run.council.carbonSecurityRuns, 1);
     assert.equal(run.council.status, "converged", run.haltReason);
   });
 });
@@ -3845,7 +3859,7 @@ test("F25 & F28 & F29 & F8-body (R3 audit): real agy empty stream returns empty 
           return { status: 0, stdout: JSON.stringify({ result: "C1: Accept — fixed tenant scope.\n" }), stderr: "" };
         }
         if (/T5 Security Specialist Audit/i.test(prompt)) {
-          if (model === "gemini-4-carbon") {
+          if (model === "claude-fable-5-2") {
             return { status: 0, stdout: agyEmptyStream, stderr: "" };
           }
           return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
@@ -3882,9 +3896,126 @@ test("F25 & F28 & F29 & F8-body (R3 audit): real agy empty stream returns empty 
     assert.match(rebuttalCall.prompt, /Do NOT run shell commands/i, "F29: rebuttal prompt must forbid shell commands");
     assert.ok(rebuttalCall.prompt.includes("Update `docs/specs/r3/SPEC.md`"), "F31: direct rebuttal prompt must instruct updating SPEC.md");
     assert.match(rebuttalCall.prompt, /BODY_MARKER/, "F8-body: rebuttal prompt must carry full challenge body");
-    const carbonCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "gemini-4-carbon");
     const fableCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "claude-fable-5-2");
-    assert.ok(carbonCall && fableCall, "F25b: real agy empty stream must fall back to claude-fable-5-2");
-    assert.match(carbonCall.prompt, /Do NOT run shell commands or write\/edit files/i, "F25: direct security prompt must forbid shell/file writes");
+    const carbonCall = calls.find((c) => /T5 Security Specialist Audit/i.test(c.prompt) && c.model === "gemini-4-carbon");
+    assert.ok(fableCall && carbonCall, "F25b: empty fable reply must fall back to gemini-4-carbon");
+    assert.match(fableCall.prompt, /Do NOT run shell commands or write\/edit files/i, "F25: direct security prompt must forbid shell/file writes");
+    assert.match(carbonCall.prompt, /<= 60 tool calls/i, "v3.2.6: security prompt must include <= 60 tool-call budget");
+    assert.match(carbonCall.prompt, /<= 15/i, "v3.2.6: security prompt must include <= 15 files scope lock");
+    assert.equal(run.council.carbonSecurityRuns, 1);
+  });
+});
+
+// --- v3.2.6 Carbon Hard Quotas & Design Council Limits ---
+
+test("v3.2.6 quotas: CARBON_HARD_QUOTAS exported, Fable-first securityAdvisors, no auto-Carbon in Plan, carbonSecurityRuns <= 1, and narrow-scope prompt", () => {
+  assert.deepEqual(CARBON_HARD_QUOTAS, {
+    maxRunsPerDeliverable: 1,
+    maxToolCalls: 60,
+    maxScopedFiles: 15,
+    claudeFableWeeklyQuotaCeilingPct: 90,
+    bannedTaskClasses: ["ci", "e2e", "lint", "ui", "build", "tooling"],
+    requiresGreenPreReviewAndGateDiff: true,
+    reverifyModel: "gemini-4-neon",
+  });
+
+  const liveCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true, efforts: [{ value: "high" }, { value: "xhigh" }] },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }] },
+      { id: "gemini-helium", isDefault: false },
+    ],
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+
+  // Fable <90% weekly first in T5 security routing and buildLiveRoutingReport
+  const secRole = selectModelForRole({ role: "security", availableProviders: ["antigravity", "claude"], liveCatalog });
+  assert.equal(secRole.provider, "claude");
+  assert.equal(secRole.model, "claude-fable-5-2");
+  assert.equal(secRole.effort, "high");
+
+  const report = buildLiveRoutingReport({ liveCatalog });
+  assert.deepEqual(report.carbonQuotas, CARBON_HARD_QUOTAS);
+  assert.deepEqual(report.designCouncil.carbonQuotas, CARBON_HARD_QUOTAS);
+  assert.deepEqual(
+    report.designCouncil.securityAdvisors.map((a) => `${a.provider}:${a.model}`),
+    ["claude:claude-fable-5-2", "antigravity:gemini-4-carbon"]
+  );
+
+  // buildCouncilSecurityPrompt includes narrow scope, diff lock, <= 15 files, <= 60 tool calls, and gemini-4-neon re-verify
+  const directPrompt = buildCouncilSecurityPrompt({ specPath: "docs/specs/auth/SPEC.md" }, { isDirect: true });
+  assert.match(directPrompt, /<= 60 tool calls/i);
+  assert.match(directPrompt, /<= 15/);
+  assert.match(directPrompt, /git diff origin\/main\.\.\.HEAD/);
+  assert.match(directPrompt, /NEVER audit the entire repository/i);
+  assert.match(directPrompt, /gemini-4-neon/i);
+
+  const orcaPrompt = buildCouncilSecurityPrompt(
+    { specPath: "docs/specs/auth/SPEC.md" },
+    { isDirect: false, outDisplay: "docs/specs/auth/council-security-r1.md" }
+  );
+  assert.match(orcaPrompt, /<= 60 tool calls/i);
+  assert.match(orcaPrompt, /NEVER audit the entire repository/i);
+  assert.ok(orcaPrompt.includes("docs/specs/auth/council-security-r1.md"));
+
+  // Hard cap: carbonSecurityRuns <= 1 — 1st security pass uses Carbon (Claude unavailable), 2nd pass routes to gemini-4-neon (high)!
+  withTempDir((repo) => {
+    const specRel = "docs/specs/v326-cap/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/v326-cap"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const secModels = [];
+    const directDrv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const model = args[args.indexOf("--model") + 1];
+        const prompt = args.join(" ");
+        if (/T5 Security Specialist Audit/i.test(prompt)) {
+          secModels.push(model);
+          if (secModels.length === 1) {
+            return {
+              status: 0,
+              stdout: JSON.stringify({ result: "C1 [lib/auth.mjs:4]: Missing HMAC check\nVERDICT: CHALLENGE\n" }),
+              stderr: "",
+            };
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "HMAC check verified.\nVERDICT: CONVERGED\n" }), stderr: "" };
+        }
+        if (/Round 2 rebuttal/i.test(prompt)) {
+          return { status: 0, stdout: JSON.stringify({ result: "C1: Accept — added HMAC check.\n" }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+      },
+    });
+
+    const run = startRun(repo, {
+      runId: "v326-carbon-cap",
+      goal: "Enforce 1 Carbon run max",
+      specPath: specRel,
+      driver: "direct",
+      driverInstance: directDrv,
+      availableProviders: ["antigravity"],
+      skipGrill: true,
+      securityAudit: true,
+      liveCatalog: { antigravity: liveCatalog.antigravity },
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+
+    assert.equal(run.council.status, "converged", run.haltReason);
+    assert.deepEqual(secModels, ["gemini-4-carbon", "gemini-4-neon"], "2nd security pass MUST route to gemini-4-neon, NEVER a 2nd Carbon run");
+    assert.equal(run.council.carbonSecurityRuns, 1);
+    assert.match(run.council.securityReverifyReason || "", /gemini-4-neon/i);
+    assert.equal(run.council.challenger.model, "gemini-4-neon", "single-provider Plan Challenger must stay fresh gemini-4-neon");
   });
 });

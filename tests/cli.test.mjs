@@ -557,8 +557,18 @@ console.log(JSON.stringify({ id: "t1", ok: true, result: { agent, models: catalo
     assert.equal(liveReport.designCouncil.crossProvider, true);
     assert.equal(liveReport.designCouncil.maxRounds, 2);
     assert.equal(liveReport.designCouncil.securityAdvisors.length, 2);
+    assert.deepEqual(
+      liveReport.designCouncil.securityAdvisors.map((a) => `${a.provider}:${a.model}:${a.effort}`),
+      ["claude:claude-fable-5-2:high", "antigravity:gemini-4-carbon:high"]
+    );
+    assert.equal(liveReport.carbonQuotas.maxRunsPerDeliverable, 1);
+    assert.equal(liveReport.carbonQuotas.maxToolCalls, 60);
+    assert.equal(liveReport.carbonQuotas.maxScopedFiles, 15);
+    assert.equal(liveReport.carbonQuotas.claudeFableWeeklyQuotaCeilingPct, 90);
+    assert.equal(liveReport.carbonQuotas.reverifyModel, "gemini-4-neon");
+    assert.deepEqual(liveReport.designCouncil.carbonQuotas, liveReport.carbonQuotas);
 
-    // Text mode prints Design Council (T4) section and updated T3/T5 rows
+    // Text mode prints Design Council (T4) section, Fable-first order, and Carbon hard limits
     const textRes = runCli(["routing", "check"], {
       ...env,
       ORCA_CLI_COMMAND: fakeOrca,
@@ -566,8 +576,9 @@ console.log(JSON.stringify({ id: "t1", ok: true, result: { agent, models: catalo
     assert.equal(textRes.status, 0, textRes.stderr);
     assert.match(textRes.stdout, /Design Council \(T4\):/);
     assert.match(textRes.stdout, /claude-sonnet-5-6 \(high\)/);
-    assert.match(textRes.stdout, /gemini-4-carbon \(high\)/);
-    assert.match(textRes.stdout, /claude-fable-5-2 \(high\)/);
+    assert.match(textRes.stdout, /claude-fable-5-2 \(high\), antigravity:gemini-4-carbon \(high\)/);
+    assert.match(textRes.stdout, /<90% weekly/);
+    assert.match(textRes.stdout, /Carbon hard limits:\s+<=1 run\/PR, <=60 tool calls, <=15 files or git diff; re-verify on gemini-4-neon/);
 
     const offlineRes = runCli(["routing", "check", "--json"], {
       ...env,
