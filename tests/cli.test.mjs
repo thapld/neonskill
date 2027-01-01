@@ -22,6 +22,7 @@ function makeEnv(homeDir, extra = {}) {
     CODEX_HOME: path.join(homeDir, ".codex"),
     NEON_EVAL_TRUST_FILE: path.join(homeDir, ".config", "neonskill", "trusted.json"),
     NEONSKILL_OFFLINE_CHECK: "1",
+    NEONSKILL_NO_ACCELERATORS: "1",
     ...extra,
   };
 }
@@ -755,5 +756,76 @@ test("v3.2.2 CLI: gate archive-decisions validation, dry-run, real JSON output, 
       assert.equal(emptyRes.status, 1, `expected exit 1 for ${JSON.stringify(emptyArgs)}`);
       assert.match(emptyRes.stderr, /non-empty/i);
     }
+  });
+});
+
+test("v3.2.5 CLI: neonskill update --check --json, --dry-run, neon-update alias, and neon-update skill install", () => {
+  withTempSandbox(({ homeDir, projectDir, env }) => {
+    const neonUpdateBin = path.join(ROOT_DIR, "bin", "neon-update.mjs");
+
+    // 1. update --check --json returns pure JSON and makes 0 mutations
+    const checkRes = runCli(["update", "--check", "--json"], env);
+    assert.equal(checkRes.status, 0, checkRes.stderr);
+    const checkPayload = JSON.parse(checkRes.stdout);
+    assert.equal(checkPayload.ok, true);
+    assert.equal(checkPayload.command, "update");
+    assert.equal(checkPayload.checkOnly, true);
+    assert.equal(checkPayload.bundledVersion, BUNDLED_VERSION);
+    assert.equal(checkPayload.targets.length, 4);
+    assert.equal(checkPayload.accelerators.skipped, true);
+    assert.equal(fs.existsSync(path.join(homeDir, ".gemini", "config", "skills")), false);
+
+    // 2. neon-update bin forwards cleanly to neonskill update --check --json
+    const binRes = spawnSync(process.execPath, [neonUpdateBin, "--check", "--json"], {
+      cwd: ROOT_DIR,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(binRes.status, 0, binRes.stderr);
+    const binPayload = JSON.parse(binRes.stdout);
+    assert.equal(binPayload.command, "update");
+    assert.equal(binPayload.checkOnly, true);
+
+    // 3. update --dry-run defaults to --target all and writes nothing
+    const dryRes = runCli(["update", "--dry-run"], env);
+    assert.equal(dryRes.status, 0, dryRes.stderr);
+    assert.match(dryRes.stdout, /Dry-run complete/);
+    assert.equal(fs.existsSync(path.join(homeDir, ".gemini", "config", "skills")), false);
+
+    // 4. update --target antigravity installs all 12 skills incl. neon-update and preserves 0/1 plugins
+    const upRes = runCli(["update", "--target", "antigravity", "--json"], env);
+    assert.equal(upRes.status, 0, upRes.stderr);
+    const upPayload = JSON.parse(upRes.stdout);
+    assert.equal(upPayload.ok, true);
+    assert.equal(upPayload.targets.length, 1);
+    assert.equal(upPayload.targets[0].skillsCount, 12);
+    assert.deepEqual(upPayload.targets[0].plugins, []);
+    assert.equal(
+      fs.existsSync(path.join(homeDir, ".gemini", "config", "skills", "neon-update", "SKILL.md")),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.join(homeDir, ".gemini", "config", "plugins", "neon-eval")),
+      false
+    );
+
+    // 5. update --project never touches accelerators even without kill-switch
+    const projRes = runCli(["update", "--project", projectDir, "--json"], {
+      ...env,
+      NEONSKILL_NO_ACCELERATORS: "",
+      AGY_FAST_REPO: "--should-never-be-read",
+    });
+    assert.equal(projRes.status, 0, projRes.stderr);
+    const projPayload = JSON.parse(projRes.stdout);
+    assert.equal(projPayload.accelerators, null);
+    assert.equal(
+      fs.existsSync(path.join(projectDir, ".agents", "skills", "neon-update", "SKILL.md")),
+      true
+    );
+
+    // 6. --project combined with --target fails cleanly
+    const conflictRes = runCli(["update", "--project", projectDir, "--target", "all"], env);
+    assert.notEqual(conflictRes.status, 0);
+    assert.match(conflictRes.stderr, /--project cannot be combined/);
   });
 });

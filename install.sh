@@ -36,6 +36,9 @@ Usage:
   ./install.sh --no-pull                   Skip git pull --ff-only during --update (offline or local/dirty clone)
   ./install.sh --no-agents                 Install/update/uninstall without touching agents/verifier.md
   ./install.sh --no-plugins                Install/update/uninstall without touching plugins (e.g. neon-eval)
+  ./install.sh --no-agy-fast               Skip installing/updating agy-fast accelerator (Antigravity global)
+  ./install.sh --no-ripgrep                Skip installing ripgrep (rg) accelerator (Antigravity global)
+  ./install.sh --no-accelerators           Skip both agy-fast and ripgrep accelerators (or NEONSKILL_NO_ACCELERATORS=1)
   ./install.sh --uninstall --target <t>    Remove managed neon-* skills, managed agents & plugins (or --all-detected)
   ./install.sh --all-detected              With --uninstall / --update, operate on all auto-detected targets
   ./install.sh --dry-run                   Preview actions without writing or deleting files
@@ -64,6 +67,9 @@ WITH_EVAL_PLUGIN=0
 WITHOUT_EVAL_PLUGIN=0
 NO_AGENTS=0
 NO_PLUGINS=0
+NO_AGY_FAST=0
+NO_RIPGREP=0
+NO_ACCELERATORS=0
 NO_PULL=0
 DRY_RUN=0
 ONLY_RAW=""
@@ -413,6 +419,231 @@ add_unique_target() {
   TARGET_MODES+=("$m_mode")
 }
 
+validate_agy_fast_repo() {
+  local val="$1"
+  [[ -n "$val" ]] || return 1
+  [[ "$val" != -* ]] || return 1
+  case "$val" in
+    *$'\n'*|*$'\r'*|*$'\t'*) return 1 ;;
+  esac
+  if printf '%s' "$val" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    return 1
+  fi
+  return 0
+}
+
+validate_agy_fast_ref() {
+  local val="$1"
+  [[ -n "$val" ]] || return 1
+  [[ "$val" != -* ]] || return 1
+  case "$val" in
+    *' '*|*$'\n'*|*$'\r'*|*$'\t'*) return 1 ;;
+  esac
+  if printf '%s' "$val" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    return 1
+  fi
+  return 0
+}
+
+read_agy_fast_manifest() {
+  local manifest="$1"
+  [[ -f "$manifest" ]] || return 1
+  if command -v node >/dev/null 2>&1; then
+    node -e '
+      const fs = require("fs");
+      try {
+        const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        if (!d || typeof d !== "object" || d.name !== "agy-fast") process.exit(1);
+        console.log(typeof d.version === "string" ? d.version.trim() : "");
+      } catch {
+        process.exit(1);
+      }
+    ' "$manifest" 2>/dev/null
+    return $?
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = json.load(f)
+    if not isinstance(d, dict) or d.get("name") != "agy-fast":
+        sys.exit(1)
+    v = d.get("version")
+    print(v.strip() if isinstance(v, str) else "")
+except Exception:
+    sys.exit(1)
+' "$manifest" 2>/dev/null
+    return $?
+  fi
+  return 1
+}
+
+install_ripgrep_best_effort() {
+  if command -v rg >/dev/null 2>&1; then
+    local rg_ver
+    rg_ver="$(rg --version 2>/dev/null | head -n 1 || true)"
+    echo "  ripgrep already installed${rg_ver:+ ($rg_ver)}"
+    return 0
+  fi
+
+  local os_name
+  os_name="$(uname -s 2>/dev/null || echo unknown)"
+  case "$os_name" in
+    Darwin)
+      if command -v brew >/dev/null 2>&1; then
+        if NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep </dev/null >/dev/null 2>&1; then
+          echo "  installed ripgrep via brew"
+        else
+          echo "  warning: could not install ripgrep via brew. Manual install: brew install ripgrep" >&2
+        fi
+      else
+        echo "  warning: Homebrew (brew) not found for ripgrep. Manual install: brew install ripgrep" >&2
+      fi
+      ;;
+    Linux)
+      local uid_val
+      uid_val="$(id -u 2>/dev/null || echo 1)"
+      if command -v brew >/dev/null 2>&1; then
+        if NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep </dev/null >/dev/null 2>&1; then
+          echo "  installed ripgrep via brew"
+        else
+          echo "  warning: could not install ripgrep via brew. Manual install: brew install ripgrep" >&2
+        fi
+      elif command -v apt-get >/dev/null 2>&1; then
+        if [[ "$uid_val" -eq 0 ]]; then
+          if DEBIAN_FRONTEND=noninteractive apt-get update </dev/null >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep </dev/null >/dev/null 2>&1; then
+            echo "  installed ripgrep via apt-get"
+          else
+            echo "  warning: could not install ripgrep via apt-get. Manual install: sudo apt-get install -y ripgrep" >&2
+          fi
+        else
+          echo "  warning: ripgrep missing (apt-get requires root). Manual install: sudo apt-get install -y ripgrep" >&2
+        fi
+      elif command -v pacman >/dev/null 2>&1; then
+        if [[ "$uid_val" -eq 0 ]]; then
+          if pacman -Sy --noconfirm ripgrep </dev/null >/dev/null 2>&1; then
+            echo "  installed ripgrep via pacman"
+          else
+            echo "  warning: could not install ripgrep via pacman. Manual install: sudo pacman -S ripgrep" >&2
+          fi
+        else
+          echo "  warning: ripgrep missing (pacman requires root). Manual install: sudo pacman -S ripgrep" >&2
+        fi
+      elif command -v dnf >/dev/null 2>&1; then
+        if [[ "$uid_val" -eq 0 ]]; then
+          if dnf install -y ripgrep </dev/null >/dev/null 2>&1; then
+            echo "  installed ripgrep via dnf"
+          else
+            echo "  warning: could not install ripgrep via dnf. Manual install: sudo dnf install -y ripgrep" >&2
+          fi
+        else
+          echo "  warning: ripgrep missing (dnf requires root). Manual install: sudo dnf install -y ripgrep" >&2
+        fi
+      else
+        echo "  warning: ripgrep missing and no supported package manager found. Manual install: https://github.com/BurntSushi/ripgrep#installation" >&2
+      fi
+      ;;
+    *)
+      echo "  warning: ripgrep missing on $os_name. Manual install: https://github.com/BurntSushi/ripgrep#installation" >&2
+      ;;
+  esac
+  return 0
+}
+
+install_agy_fast_best_effort() {
+  local ag_dir="$HOME/.gemini/config"
+  local target_dir="$ag_dir/plugins/agy-fast"
+  local repo="${AGY_FAST_REPO-https://github.com/INK-Q/agy-fast.git}"
+  local ref="${AGY_FAST_REF-v0.4.1}"
+
+  if ! validate_agy_fast_repo "$repo"; then
+    echo "  warning: invalid AGY_FAST_REPO; skipping agy-fast install." >&2
+    return 0
+  fi
+  if ! validate_agy_fast_ref "$ref"; then
+    echo "  warning: invalid AGY_FAST_REF; skipping agy-fast install." >&2
+    return 0
+  fi
+
+  local existing_ver=""
+  if existing_ver="$(read_agy_fast_manifest "$target_dir/plugin.json")"; then
+    local target_ver="${ref#v}"
+    local installed_ver="${existing_ver#v}"
+    if [[ "$ACTION" != "update" || ( -n "$installed_ver" && "$installed_ver" == "$target_ver" ) ]]; then
+      echo "  agy-fast already installed${existing_ver:+ (v$existing_ver)}"
+      return 0
+    fi
+  fi
+
+  if ! command -v git >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
+    echo "  warning: git and node are required to install agy-fast. Manual install: git clone --depth 1 --branch $ref -- $repo /tmp/agy-fast && node /tmp/agy-fast/scripts/install.mjs install --rules-profile compact --swarm-rules off --auto-update off" >&2
+    return 0
+  fi
+
+  if (
+    tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/neonskill-agy-fast-XXXXXX")" || exit 1
+    trap 'rm -rf "$tmp_dir"' EXIT
+    git clone --depth 1 --branch "$ref" -- "$repo" "$tmp_dir" </dev/null >/dev/null 2>&1 || exit 2
+    read_agy_fast_manifest "$tmp_dir/plugin.json" >/dev/null || exit 3
+    [[ -f "$tmp_dir/scripts/install.mjs" ]] || exit 4
+    node "$tmp_dir/scripts/install.mjs" install --target "$target_dir" --rules-profile compact --swarm-rules off --auto-update off </dev/null >/dev/null 2>&1 || exit 5
+  ); then
+    echo "  installed agy-fast ($ref, compact)"
+  else
+    echo "  warning: could not install agy-fast ($ref). Manual install: git clone --depth 1 --branch $ref -- $repo /tmp/agy-fast && node /tmp/agy-fast/scripts/install.mjs install --rules-profile compact --swarm-rules off --auto-update off" >&2
+  fi
+  return 0
+}
+
+install_accelerators() {
+  if [[ "${NEONSKILL_NO_ACCELERATORS:-0}" == "1" || "$NO_ACCELERATORS" -eq 1 ]]; then
+    if [[ "${NEONSKILL_NO_ACCELERATORS:-0}" == "1" ]]; then
+      echo "  accelerators: skipped (NEONSKILL_NO_ACCELERATORS=1)"
+    fi
+    return 0
+  fi
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    if [[ "$NO_RIPGREP" -eq 1 ]]; then
+      echo "[dry-run] Skipping ripgrep (--no-ripgrep)."
+    else
+      echo "[dry-run] Would install ripgrep if missing."
+    fi
+    if [[ "$NO_AGY_FAST" -eq 1 ]]; then
+      echo "[dry-run] Skipping agy-fast (--no-agy-fast)."
+    else
+      local ref="${AGY_FAST_REF-v0.4.1}"
+      local target_dir="$HOME/.gemini/config/plugins/agy-fast"
+      local existing_ver=""
+      if existing_ver="$(read_agy_fast_manifest "$target_dir/plugin.json")"; then
+        local target_ver="${ref#v}"
+        local installed_ver="${existing_ver#v}"
+        if [[ "$ACTION" != "update" || ( -n "$installed_ver" && "$installed_ver" == "$target_ver" ) ]]; then
+          echo "[dry-run] agy-fast${existing_ver:+ v$existing_ver} already installed."
+        else
+          echo "[dry-run] Would install agy-fast ($ref, compact profile) -> $target_dir"
+        fi
+      else
+        echo "[dry-run] Would install agy-fast ($ref, compact profile) -> $target_dir"
+      fi
+    fi
+    return 0
+  fi
+
+  if [[ "$NO_RIPGREP" -eq 1 ]]; then
+    echo "  ripgrep: skipped (--no-ripgrep)"
+  else
+    install_ripgrep_best_effort
+  fi
+
+  if [[ "$NO_AGY_FAST" -eq 1 ]]; then
+    echo "  agy-fast: skipped (--no-agy-fast)"
+  else
+    install_agy_fast_best_effort
+  fi
+  return 0
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     install)
@@ -557,6 +788,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-plugins)
       NO_PLUGINS=1
+      shift
+      ;;
+    --no-agy-fast)
+      NO_AGY_FAST=1
+      shift
+      ;;
+    --no-ripgrep)
+      NO_RIPGREP=1
+      shift
+      ;;
+    --no-accelerators)
+      NO_ACCELERATORS=1
       shift
       ;;
     --no-pull)
@@ -1326,6 +1569,10 @@ for idx in "${!SKILL_DESTS[@]}"; do
       write_meta_explicit "$SKILL_DEST" "$REPO_VERSION" "$s_csv" "$a_csv" "$p_csv"
       echo "  wrote $META_FILENAME (v${REPO_VERSION}) -> $meta_file"
     fi
+
+    if [[ "$TARGET_MODE" == "global" && "$SKILL_DEST" == "$HOME/.gemini/config/skills" && "$HAS_ONLY" -eq 0 && "$NO_ACCELERATORS" -eq 0 ]]; then
+      install_accelerators
+    fi
   fi
 done
 
@@ -1334,6 +1581,9 @@ if [[ "$NO_AGENTS" -eq 1 ]]; then
 fi
 if [[ "$NO_PLUGINS" -eq 1 ]]; then
   echo "${PREFIX}Skipped plugins (--no-plugins)."
+fi
+if [[ "$NO_ACCELERATORS" -eq 1 ]]; then
+  echo "${PREFIX}Skipped accelerators (--no-accelerators)."
 fi
 if [[ "$HAS_ONLY" -eq 1 ]]; then
   echo "${PREFIX}Skipped agents & plugins (--only restricts target to selected skills)."

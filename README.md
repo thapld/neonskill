@@ -1,6 +1,6 @@
 # neonskill
 
-Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini Helium** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`), **Claude Code** (`~/.claude`) và **Codex CLI / App** (`~/.codex`), tích hợp sẵn với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
+Bộ **12 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plugin **`neon-eval`** (`plugins/neon-eval/`) chuẩn hóa quy trình phát triển phần mềm cho **Gemini 4 Neon** và **Gemini Helium** trên **Antigravity**, **T3 Code**, **Orca** (`orca-cli` + `orchestration`), **Claude Code** (`~/.claude`) và **Codex CLI / App** (`~/.codex`), tích hợp sẵn với các lệnh native (`/grill-me`, `/goal`, `/boost`, `/swarm`, `/teamwork`, `/learn`, `/automation`).
 
 > **Tài liệu đầy đủ (Tiếng Việt + Prompt tiếng Anh copy-paste):**
 > - **Playbook từ A → Z:** [docs/GUIDE.md](./docs/GUIDE.md) · hoặc chạy `npx github:thapld/neonskill --guide` / `node bin/cli.mjs --guide`
@@ -14,7 +14,7 @@ Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 
 | Mục tiêu | Lệnh `npx` (không cần clone) | Cài ở đâu |
 | :--- | :--- | :--- |
-| **Antigravity / T3 Code** | `npx github:thapld/neonskill` | `~/.gemini/config/{skills,agents}` *(thêm `--with-eval-plugin` để cài `plugins/neon-eval`)* |
+| **Antigravity / T3 Code** | `npx github:thapld/neonskill` | `~/.gemini/config/{skills,agents}` *(tự cài kèm accelerator `agy-fast` `v0.4.1` compact + `ripgrep`; tùy chọn `--with-eval-plugin` cho `plugins/neon-eval`)* |
 | **Orca / Universal** | `npx github:thapld/neonskill --orca` | `~/.agents/{skills,agents}` |
 | **Claude Code** | `npx github:thapld/neonskill --claude` | `~/.claude/{skills,agents}` *(giữ nguyên `~/.claude/skills/synced/` & `~/.claude/plugins/`)* |
 | **Codex CLI / App** | `npx github:thapld/neonskill --codex` | `~/.codex/skills/` *(hoặc `$CODEX_HOME/skills`; bỏ qua `agents/` & `plugins/`; giữ nguyên `.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/`, SQLite)* |
@@ -22,6 +22,7 @@ Bộ **11 skill `neon-*`** + agent **`@verifier`** (`agents/verifier.md`) + plug
 | **Riêng 1 repo** | `npx github:thapld/neonskill --project [dir]` | `<dir>/.agents/{skills,agents}` *(thêm `--with-eval-plugin` nếu opt-in `neon-eval`)* |
 | **Kiểm tra phiên bản** | `npx --yes github:thapld/neonskill#main --check` | So sánh `.neonskill.json` với bản đóng gói & `main` *(exit `1` nếu cũ/legacy)* |
 | **Cập nhật mọi nơi đã cài** | `npx --yes github:thapld/neonskill#main --update` | Tự dò mọi target đã cài (`--yes` + `#main` tránh cache `npx`; giữ nguyên `neon-eval` nếu đã cài) |
+| **Updater hợp nhất (`neon-update`)** | `neonskill update [--check] [--dry-run] [--json]` *(hoặc `neon-update`)* | Kiểm tra/cập nhật đồng bộ mọi target (mặc định `--target all`) + `agy-fast` (`compact`) & `ripgrep` |
 | **Tin cậy `Stop` hook repo** | `npx github:thapld/neonskill --trust-harness [dir]` | Lưu SHA-256 của `<dir>/team/harness.json` vào `~/.config/neonskill/trusted.json` |
 | **Đọc Guide / Cheatsheet** | `npx github:thapld/neonskill --guide` / `--cheatsheet` | In [docs/GUIDE.md](./docs/GUIDE.md) hoặc [docs/CHEATSHEET.md](./docs/CHEATSHEET.md) ra stdout |
 
@@ -37,6 +38,7 @@ npx github:thapld/neonskill --without-eval-plugin       # opt-out / gỡ plugins
 npx github:thapld/neonskill --trust-harness .           # xác nhận SHA-256 cho team/harness.json
 npx github:thapld/neonskill --force                     # backup & thay thế verifier.md do user tạo sẵn
 npx github:thapld/neonskill --no-agents --no-plugins
+npx github:thapld/neonskill --no-agy-fast --no-ripgrep  # hoặc --no-accelerators / NEONSKILL_NO_ACCELERATORS=1
 npx github:thapld/neonskill --dry-run --target all
 npx github:thapld/neonskill --uninstall --target all    # yêu cầu target rõ ràng hoặc --all-detected
 
@@ -115,12 +117,14 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 | Merge PR/nhánh vào `main`, bảo vệ checkout bẩn, sync local & dọn worktree | `neon-merge` | Tier 2 · Helium low/medium |
 | Gần chạm 512K context / quota 5h, trước `/clear`, hoặc full handoff trên Orca | `/compact` → `neon-handoff` | Tier 2 · main thread / coordinator |
 | Xây AI agent product hoặc chạy vòng tối ưu scalar `Autoresearch` (`team/`, `evals/`, `program.md`) | `/neon-eval` *(opt-in)* | Tier 4 · Neon high |
+| Kiểm tra drift & cập nhật đồng bộ `neonskill` + `agy-fast` (`compact`) + `ripgrep` | `/neon-update` *(hoặc `neon-update`)* | Tier 2 · Helium low/medium |
 | Review read-only độc lập cho `/swarm` workers | `@verifier` (`agents/verifier.md`) | Context mới · khác model worker (`available ∩ allowed`) |
 
 ---
 
 ## Tóm tắt phiên bản gần đây
 
+- **`v3.2.5`**: **Tự động cài kèm & cập nhật hợp nhất `agy-fast` (compact) + `ripgrep` (`rg`) + skill thứ 12 `neon-update`**: thêm `lib/accelerators.mjs` thuần Node ESM (`inspectAccelerators`, `installAccelerators`, `updateAccelerators` — idempotent, soft-fail, dry-run an toàn) với release pin `v0.4.1` (`--rules-profile compact --swarm-rules off --auto-update off`, validate `AGY_FAST_REPO` / `AGY_FAST_REF`) và `ripgrep` (`brew` kèm `NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1` trên macOS, `apt-get`/`pacman`/`dnf` khi root trên Linux, `winget` trên Windows); thêm lệnh hợp nhất **`neonskill update [--check] [--dry-run] [--json]`** + bin alias **`neon-update`** (`bin/neon-update.mjs`), skill **`skills/neon-update/SKILL.md`**, dòng `accelerators:` dưới Antigravity trong `--check` (giữ nguyên `0/1 plugins`), cờ opt-out **`--no-agy-fast`**, **`--no-ripgrep`**, **`--no-accelerators`** & `NEONSKILL_NO_ACCELERATORS=1` trên CLI/`install.sh`, cùng bộ test offline `tests/accelerators.test.mjs`.
 - **`v3.2.4`**: **Meditate Mode cho `neon-cleanup` & pre-scanner 0-token `neonskill gate meditate`**: bổ sung mục **Meditate Mode** gọn trong `skills/neon-cleanup/SKILL.md` kèm hướng dẫn đầy đủ ở `skills/neon-cleanup/references/meditate.md` (*Subtract Before You Add*, Early-Exit Gate `< 3` findings / `0` contradictions / `0` hard breaches, 4 audit lenses: *Prune / Merge / Contradiction / Ratchet Graduation*, giữ nguyên approval gate 3 nhóm); thêm `lib/meditate.mjs` thuần Node ESM chỉ đọc (symlink-safe, fence-aware, kiểm tra ngân sách `AGENTS.md` `60/80` dòng hoặc `8 KB`, `DECISIONS.md` `15 KB / 60` dòng hoặc `20 KB`, `docs/LESSONS.md` `25` bullet / `4 KB`, `HANDOFF.md` `10 KB / 14 ngày`, đường dẫn chết `stale_path`, bài học lặp `ratchet_candidate`, model cũ `stale_model` bỏ qua dòng cấm/deprecation và lịch sử `DECISIONS.md`, và trùng steering `NEON.md` + `AGENTS.md`) cùng lệnh CLI **`neonskill gate meditate [--repo <dir>] [--strict] [--json]`** (`--strict` thoát `2` khi vượt ngưỡng cứng).
 - **`v3.2.3`**: **Phân loại Undo-Cost 3 mức & Carbon T5 Security Scalpel**: (1) **Siết `gemini-4-carbon` làm dao mổ T5 Security / Adversarial Audit** (`high` max, không `xhigh`, đắt hơn Neon 33%) — chỉ gọi cho đường dẫn `no-undo`/bảo mật (`auth`, `billing`, `wallet`, `migrations`, `concurrency`, `crypto`, `multi-tenant`, destructive deletes); trong `resolveDesignCouncil` single-provider fallback, việc non-security chuyển về **`gemini-4-neon (high)`** / **`claude:opus (high)`** trong **fresh cold-start context** thay vì nâng cấp lên Carbon/Fable (vẫn giữ Carbon/Fable khi `securitySensitive === true`); (2) **Header `Undo Cost: one-click | cleanup | no-undo`** trong `SPEC.md` & `lib/spec-parser.mjs` (`neonskill gate spec --json` trả `undoCost`): `one-click` miễn cảnh báo thiếu `Design Council:` (1 Helium worker + tests, không swarm/Carbon), `cleanup` giữ cảnh báo chuẩn (Design Council không Carbon), `no-undo` cảnh báo không chặn yêu cầu Design Council + T5 Security (`gemini-4-carbon high` / `claude:fable`) + owner sign-off khi thiếu/`skipped`, giá trị sai phát warning liệt kê 3 mức hợp lệ (bỏ trống tương thích ngược 100%); đồng bộ `model-routing.md`, `neon-plan`, `spec-audit.md`, `neon-review`, `@verifier`, `neon-teamwork`, và `neon-ship` (Merge-Danger Call 3 mức).
 - **`v3.2.2`**: **Tự động lưu trữ `DECISIONS.md` tất định 0-token**: bổ sung lệnh **`neonskill gate archive-decisions [--repo <dir>] [--max-bytes <n>] [--keep-entries <n>] [--dry-run] [--json]`** (mặc định giữ `<= 15 KB` / `<= 40` entry mới nhất, hỗ trợ cả bullet nhiều dòng/code fence lẫn heading `##`/`###`, tự nhận diện oldest-first vs newest-first, lossless 100% sang `docs/decisions-archive/YYYY-MM.md` hoặc `undated.md`, dedupe idempotent, ghi atomic archive trước `DECISIONS.md`, chặn symlink/path traversal) và cờ **`neonskill gate spec --auto-archive`** (kèm gợi ý `Run: neonskill gate archive-decisions` khi vượt ngưỡng `20 KB`).
@@ -162,8 +166,11 @@ npm test                        # chạy automated test suite (CLI, hook/ratchet
 neonskill/
 ├── LICENSE
 ├── package.json
-├── bin/cli.mjs
+├── bin/
+│   ├── cli.mjs
+│   └── neon-update.mjs
 ├── lib/
+│   ├── accelerators.mjs
 │   ├── config.mjs
 │   ├── spec-parser.mjs
 │   ├── review-parser.mjs
@@ -189,6 +196,7 @@ neonskill/
 │           ├── log_failures.py
 │           └── no_done_while_red.py
 ├── tests/
+│   ├── accelerators.test.mjs
 │   ├── cli.test.mjs
 │   ├── gate.test.mjs
 │   ├── meditate.test.mjs
@@ -213,6 +221,7 @@ neonskill/
     ├── neon-ship/SKILL.md
     ├── neon-merge/SKILL.md
     ├── neon-handoff/SKILL.md
+    ├── neon-update/SKILL.md
     └── neon-eval/
         ├── SKILL.md
         ├── references/harness-and-evals-guide.md

@@ -47,7 +47,7 @@ function checkSkills() {
     .filter((d) => d.isDirectory() && d.name.startsWith("neon-"))
     .map((d) => d.name)
     .sort();
-  assert.equal(dirs.length, 11, `Expected 11 neon-* skills, got ${dirs.length}`);
+  assert.equal(dirs.length, 12, `Expected 12 neon-* skills, got ${dirs.length}`);
   for (const dirName of dirs) {
     const skillMd = path.join(skillsDir, dirName, "SKILL.md");
     assert.equal(fs.existsSync(skillMd), true, `Missing ${skillMd}`);

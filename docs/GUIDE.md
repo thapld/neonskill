@@ -1,6 +1,6 @@
-# Cẩm nang vận hành `neonskill` v3.2.4 (Playbook từ A → Z)
+# Cẩm nang vận hành `neonskill` v3.2.5 (Playbook từ A → Z)
 
-> **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **11 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
+> **Tài liệu này dành cho ai?** Mọi lập trình viên dùng bộ **12 skill `neon-*` + agent `@verifier` + plugin `neon-eval`** trên **Antigravity**, **T3 Code**, **Orca**, **Claude Code**, hoặc **Codex CLI / App**.  
 > **Quy ước ngôn ngữ:** Giải thích bằng **Tiếng Việt**; toàn bộ **prompt copy-paste, slash command, lệnh CLI và đường dẫn file** giữ nguyên **tiếng Anh nguyên văn** để chạy chính xác.  
 > **Tra cứu nhanh 1 trang:** xem [docs/CHEATSHEET.md](./CHEATSHEET.md) hoặc chạy `node bin/cli.mjs --cheatsheet` / `npx github:thapld/neonskill --cheatsheet`.
 
@@ -11,7 +11,7 @@
 - [Phần 1 — Kiến trúc tổng thể & Các file cốt lõi](#phần-1--kiến-trúc-tổng-thể--các-file-cốt-lõi)
 - [Phần 2 — Cài đặt & Vận hành theo 4 môi trường](#phần-2--cài-đặt--vận-hành-theo-4-môi-trường)
 - [Phần 3 — Ma trận chọn luồng theo bài toán (Decision Matrix)](#phần-3--ma-trận-chọn-luồng-theo-bài-toán-decision-matrix)
-- [Phần 4 — Cẩm nang chi tiết 11 Skill + `@verifier` + `neon-eval`](#phần-4--cẩm-nang-chi-tiết-11-skill--verifier--neon-eval)
+- [Phần 4 — Cẩm nang chi tiết 12 Skill + `@verifier` + `neon-eval`](#phần-4--cẩm-nang-chi-tiết-12-skill--verifier--neon-eval)
 - [Phần 5 — Tối ưu Chi phí, Quota & Chất lượng](#phần-5--tối-ưu-chi-phí-quota--chất-lượng)
 
 ---
@@ -99,14 +99,19 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing
 | Tin cậy `Stop` hook repo (`team/harness.json`) | `npx github:thapld/neonskill --trust-harness [dir]` | `./install.sh --trust-harness [dir]` |
 | Xem trước / Gỡ cài đặt | `--dry-run` / `--uninstall --target all` *(hoặc `--all-detected`)* | `--dry-run` / `--uninstall --target all` *(hoặc `--all-detected`)* |
 | Symlink phát triển local | — | `./install.sh --symlink --global` *(giữ symlink khi `--update`, dùng `--copy` để đổi lại)* |
-| Lọc thành phần / plugin opt-in / ép ghi đè | `--only=neon-plan,neon-slice` / `--with-eval-plugin` / `--without-eval-plugin` / `--force` / `--no-agents` / `--no-plugins` | `--only=...` / `--with-eval-plugin` / `--without-eval-plugin` / `--force` / `--no-agents` / `--no-plugins` |
+| Lọc thành phần / plugin opt-in / ép ghi đè | `--only=neon-plan,neon-slice` / `--with-eval-plugin` / `--without-eval-plugin` / `--force` / `--no-agents` / `--no-plugins` / `--no-agy-fast` / `--no-ripgrep` / `--no-accelerators` | `--only=...` / `--with-eval-plugin` / `--without-eval-plugin` / `--force` / `--no-agents` / `--no-plugins` / `--no-agy-fast` / `--no-ripgrep` / `--no-accelerators` |
 | Đọc Guide / Cheatsheet từ CLI | `npx github:thapld/neonskill --guide` / `--cheatsheet` | `node bin/cli.mjs --guide` / `--cheatsheet` |
 
 > **Lưu ý cache `npx`:** Luôn dùng `--yes` và hậu tố `#main` (hoặc `--ignore-existing`) khi chạy `--check` / `--update` qua `npx` để tránh nạp bản cũ trong cache cục bộ.
 
 ### 2.2 Môi trường 1: Antigravity (& T3 Code)
 
-- **Đường dẫn cài đặt:** `~/.gemini/config/{skills,agents,plugins}` (11 skill `neon-*`, `agents/verifier.md`, và plugin opt-in `plugins/neon-eval` khi truyền `--with-eval-plugin`).
+- **Đường dẫn cài đặt:** `~/.gemini/config/{skills,agents,plugins}` (12 skill `neon-*`, `agents/verifier.md`, tự động cài kèm accelerator **`agy-fast`** `v0.4.1` profile `compact` và **`ripgrep`** `rg`, cùng plugin opt-in `plugins/neon-eval` khi truyền `--with-eval-plugin`).
+- **Bundled accelerators & Unified Updater (`v3.2.5`, chỉ áp dụng cho Antigravity global — không chạy với `--project` hoặc target khác):**
+  - `agy-fast` (pin tag `v0.4.1`, `--rules-profile compact --swarm-rules off --auto-update off`, hỗ trợ override an toàn `AGY_FAST_REPO` / `AGY_FAST_REF`).
+  - `ripgrep` (`rg`): macOS dùng `brew` (`NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1`), Linux dùng `apt-get`/`pacman`/`dnf` khi `uid === 0` (hoặc in lệnh `sudo` thủ công), Windows dùng `winget`.
+  - Soft-fail & idempotent: lỗi mạng/git/brew không làm fail `neonskill`; `--check` hiển thị dòng `accelerators:` dưới mục Antigravity (giữ nguyên `0/1 plugins`); tắt bằng `--no-agy-fast`, `--no-ripgrep`, `--no-accelerators` hoặc `NEONSKILL_NO_ACCELERATORS=1`.
+  - Updater hợp nhất: **`neonskill update [--check] [--dry-run] [--json]`** (hoặc **`neon-update`**, skill **`neon-update`**) kiểm tra drift và cập nhật đồng bộ các target (`--target all` mặc định) + `agy-fast` (`compact`, `swarm-rules: off`, `auto-update: off`) + `ripgrep`.
 - **Lệnh slash native hay dùng** *(do người dùng gõ trực tiếp vào chat — agent không tự gõ được)*:
   - `/grill-me`: interview sâu nhiều vòng để chốt kiến trúc/UX trước hoặc cùng `neon-plan`.
   - `/goal <mục tiêu>`: chạy 1 slice dài cần bằng chứng pass không đứt quãng.
@@ -177,7 +182,7 @@ Kiểm tra `orchestrator_capabilities` trên T3 Code hoặc **`neonskill routing
 ### 2.5 Môi trường 4: Codex CLI / App (`~/.codex`)
 
 - **Đường dẫn cài đặt:** `~/.codex/skills/neon-*` (hoặc `$CODEX_HOME/skills/neon-*` khi đặt biến môi trường `CODEX_HOME`), cài qua `--codex`, `--target codex`, hoặc `--target all`.
-- **Tách biệt định dạng an toàn:** Target `codex` cài đủ **11/11 skill `neon-*`** (kèm thư mục con như `references/`, `scripts/`, `templates/`) và tự động bỏ qua `agents/` (`verifier.md` dùng frontmatter Antigravity/Claude) cũng như `plugins/` (`neon-eval` chỉ dành cho Antigravity/`--project`), ghi `"agents": []`, `"plugins": []` trong `<codexHome>/skills/.neonskill.json`.
+- **Tách biệt định dạng an toàn:** Target `codex` cài đủ **12/12 skill `neon-*`** (kèm thư mục con như `references/`, `scripts/`, `templates/`) và tự động bỏ qua `agents/` (`verifier.md` dùng frontmatter Antigravity/Claude) cũng như `plugins/` (`neon-eval` chỉ dành cho Antigravity/`--project`), ghi `"agents": []`, `"plugins": []` trong `<codexHome>/skills/.neonskill.json`.
 - **Bảo toàn cấu hình & dữ liệu hệ thống:** `neonskill` **tuyệt đối không** sửa, ghi đè hoặc xóa `~/.codex/skills/.system/`, `config.toml`, `hooks.json`, `auth.json`, `plugins/` hoặc các file SQLite state. Riêng `--uninstall --codex` chỉ xóa đúng các thư mục skill do `neonskill` quản lý trong `.neonskill.json` và chính `.neonskill.json`.
 - **Cách Codex đọc `AGENTS.md` & gọi skill:** Codex đọc trực tiếp `AGENTS.md` ở gốc repo (không cần file cầu nối như `CLAUDE.md`) và tự phát hiện các skill trong `~/.codex/skills/`. Có thể gọi trực tiếp bằng `$neon-plan`, `$neon-slice`, `$neon-review`, `$neon-fix`, `$neon-ship`, `$neon-merge` hoặc mô tả yêu cầu bằng ngôn ngữ tự nhiên.
 
@@ -203,7 +208,7 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
 
 ---
 
-## Phần 4 — Cẩm nang chi tiết 11 Skill + `@verifier` + `neon-eval`
+## Phần 4 — Cẩm nang chi tiết 12 Skill + `@verifier` + `neon-eval`
 
 ### 4.1 `neon-cleanup` — Dọn dẹp repo có kiểm soát trước khi chuẩn hóa
 - **Mục đích:** Phát hiện rác agent (`*probe*`, `*qa_*`, `*tmp_*`, `*debug*`, `*repro*`, `*scratch*`, log, HTML report lạc chỗ), tài liệu `PLAN`/`SPEC`/`TODO`/`NOTES`/`HANDOFF` rải rác, steering file chồng chéo và test đặt sai thư mục.
@@ -338,7 +343,12 @@ Người dùng trên **Claude Code** hoặc **Codex** thỉnh thoảng cần rà
     - Tránh `K1` (eval > 5m), `K2` (sửa `program.md` giữa vòng — chỉ sửa `strategy.md`), `K3` (đổi `/effort` giữa phiên — khóa `high`), `K4` (`/compact` giữa vòng — thay bằng xoay vòng mỗi 15–20 vòng qua `HANDOFF.md` `<= 15` dòng).
   - **Post-sprint & Blind `@verifier` Audit:** Chạy `python3 -I eval.py --cases ../heldout` (cộng Playwright `390px`/`1440px` nếu liên quan UI), và chạy **Blind `@verifier`** (bỏ toàn bộ văn bản giải thích của builder; chỉ nạp raw `git diff`, lock verification output, `run.log`, `../heldout/`, ảnh chụp; mặc định `REJECT` trừ khi toàn bộ đều xanh).
 
-### 4.12 `@verifier` (`agents/verifier.md`)
+### 4.12 `neon-update` — Updater Hợp nhất (`neonskill` + `agy-fast` + `ripgrep`)
+- **Mục đích:** Kiểm tra drift chỉ đọc và cập nhật đồng bộ các target `neonskill` (mặc định `--target all`) kèm companion accelerators Antigravity (`agy-fast` profile `compact` và `ripgrep`), giữ nguyên `neon-eval` opt-in (`0/1 plugins` trừ khi truyền `--with-eval-plugin`).
+- **Model & Thinking khuyến nghị:** Tier 2 · Helium low/medium.
+- **Lệnh nhanh:** `neonskill update --check --json` (chỉ đọc) → `neonskill update --dry-run` (xem trước, 0 spawn/write) → `neonskill update` (hoặc bin alias `neon-update`); sau khi chạy kiểm tra lại bằng `neonskill --check --target all`, `agy-fast doctor`, `rg --version` và `neonskill routing check`.
+
+### 4.13 `@verifier` (`agents/verifier.md`)
 - **Mục đích:** Trọng tài read-only chạy ở context mới hoàn toàn (`commandExecutionPolicy: sandbox` + `disallowedTools: Edit, Write, NotebookEdit`) cho `/swarm`, review diff worker, hoặc **Blind Audit** cho vòng `neon-eval` Autoresearch (`v2.12.0`–`v2.14.0`).
 - **Quy tắc thép:** Không sửa code; mặc định **`REJECT / NEEDS WORK`** đến khi diff + test files + `<TEST_CMD>` độc lập chứng minh `PASS` (*"zero issues / perfect"* là cờ đỏ, `v2.17.1`); kiểm tra UI Finish-Gate 6 tiêu chí anti-AI-slop (`PASS`/`HOLD`) khi UI thay đổi; đọc `AGENTS.md`, `DECISIONS.md`, `SPEC.md`; kiểm tra cả diff đã commit + chưa commit + whitelist file hygiene (file ngoài `Files Touched` hoặc file tracked bị xóa mà chưa gắn nhãn `Delete` = Severity 2; entry `Create` là output dự kiến); **mở file test đầu tiên**; *"no path, no claim"*; tuân thủ `UI/E2E Cost Rule` (ủy quyền click-through cho worker rẻ nếu cần live `e2e mcp`); với Autoresearch Blind Audit, loại bỏ toàn bộ prose của builder và chỉ chấm raw `git diff` + `.eval.sha256` + `run.log` + `../heldout/` + screenshots (mặc định `REJECT`); xuất `PASS` hoặc `REJECT` kèm ≥ 20 dòng cuối `<TEST_CMD>`, `UI / E2E Trace`, `Untouched & Why`, và 1 dòng `LESSON: <mechanism>` khi `REJECT`.
 

@@ -1,13 +1,14 @@
 {
   "name": "neonskill",
-  "version": "3.2.4",
-  "description": "11-skill + @verifier + opt-in neon-eval plugin + deterministic gate/run engine Gemini 4 Neon workflow suite for Antigravity, T3 Code, Orca, Claude Code, and Codex (neon-cleanup, neon-init, neon-plan, neon-slice, neon-teamwork, neon-review, neon-fix, neon-ship, neon-merge, neon-handoff, neon-eval).",
+  "version": "3.2.5",
+  "description": "12-skill + @verifier + opt-in neon-eval plugin + deterministic gate/run engine Gemini 4 Neon workflow suite for Antigravity, T3 Code, Orca, Claude Code, and Codex (neon-cleanup, neon-init, neon-plan, neon-slice, neon-teamwork, neon-review, neon-fix, neon-ship, neon-merge, neon-handoff, neon-eval, neon-update).",
   "type": "module",
   "bin": {
-    "neonskill": "./bin/cli.mjs"
+    "neonskill": "./bin/cli.mjs",
+    "neon-update": "./bin/neon-update.mjs"
   },
   "scripts": {
-    "test": "node --test tests/cli.test.mjs tests/gate.test.mjs tests/meditate.test.mjs tests/runner.test.mjs && node tests/skill-lint.mjs && python3 -B -m unittest discover -s tests -p \"test_*.py\""
+    "test": "node --test tests/accelerators.test.mjs tests/cli.test.mjs tests/gate.test.mjs tests/meditate.test.mjs tests/runner.test.mjs && node tests/skill-lint.mjs && python3 -B -m unittest discover -s tests -p \"test_*.py\""
   },
   "files": [
     "bin",
