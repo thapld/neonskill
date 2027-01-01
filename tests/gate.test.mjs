@@ -2795,11 +2795,12 @@ Run \`node -e "process.exit(0)"\`.
           (w) =>
             /no-undo/i.test(w) &&
             /Design Council/i.test(w) &&
-            /gemini-4-carbon/i.test(w) &&
             /claude:fable/i.test(w) &&
+            /gemini-4-carbon/i.test(w) &&
+            w.indexOf("claude:fable") < w.indexOf("gemini-4-carbon") &&
             /owner sign-off/i.test(w)
         ),
-        `${rawHeader} must emit no-undo T5 warning, got: ${JSON.stringify(res.warnings)}`
+        `${rawHeader} must emit no-undo T5 warning with claude:fable before gemini-4-carbon, got: ${JSON.stringify(res.warnings)}`
       );
       assert.equal(
         res.warnings.filter((w) => /Design Council/i.test(w)).length,

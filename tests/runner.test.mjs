@@ -2615,7 +2615,7 @@ test("F5 (v3.2.3 audit): startRun and resumeRun propagate securityAudit to singl
     assert.equal(resumedNonSec.council.challenger.model, "gemini-4-neon");
   });
 
-  // Start paused at Gate 1 with securityAudit: false, resume with securityAudit: true -> switches to gemini-4-carbon
+  // Start paused at Gate 1 with securityAudit: false, resume with securityAudit: true -> Plan Challenger stays fresh gemini-4-neon (no auto-Carbon in Plan)
   withTempDir((repo) => {
     const specRel = "docs/specs/f5-sec/SPEC.md";
     const started = startRun(repo, {
@@ -4017,5 +4017,319 @@ test("v3.2.6 quotas: CARBON_HARD_QUOTAS exported, Fable-first securityAdvisors, 
     assert.equal(run.council.carbonSecurityRuns, 1);
     assert.match(run.council.securityReverifyReason || "", /gemini-4-neon/i);
     assert.equal(run.council.challenger.model, "gemini-4-neon", "single-provider Plan Challenger must stay fresh gemini-4-neon");
+  });
+});
+
+// --- v3.2.6 Audit Regression Tests (F1, F2, F3) ---
+
+test("F1 & F3 (v3.2.6 audit): CARBON_HARD_QUOTAS frozen, write-ahead carbonSecurityRuns survives crash/SIGINT, Orca waiting_worker cap, legacy state, and Fable Pass 1", () => {
+  // F3: Frozen quota object and bannedTaskClasses array
+  assert.equal(Object.isFrozen(CARBON_HARD_QUOTAS), true, "CARBON_HARD_QUOTAS must be frozen");
+  assert.equal(Object.isFrozen(CARBON_HARD_QUOTAS.bannedTaskClasses), true, "bannedTaskClasses must be frozen");
+
+  const agyOnlyCatalog = {
+    antigravity: [
+      { id: "gemini-4-neon", isDefault: true, efforts: [{ value: "high" }, { value: "xhigh" }] },
+      { id: "gemini-4-carbon", isDefault: false, efforts: [{ value: "low" }, { value: "medium" }, { value: "high" }] },
+      { id: "gemini-helium", isDefault: false },
+    ],
+  };
+  const bothCatalog = {
+    ...agyOnlyCatalog,
+    claude: [
+      { id: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", isDefault: true },
+      { id: "claude-fable-5-2", resolvedModel: "claude-fable-5-2", isDefault: false },
+    ],
+  };
+
+  // (a) Throw/abort mid-Carbon spawn -> state.json durably persists carbonSecurityRuns === 1 -> resumeRun routes to gemini-4-neon
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f1-crash/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f1-crash"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const secModels = [];
+    let shouldCrash = true;
+    const directDrv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const model = args[args.indexOf("--model") + 1];
+        const prompt = args.join(" ");
+        if (/T5 Security Specialist Audit/i.test(prompt)) {
+          secModels.push(model);
+          if (shouldCrash) {
+            shouldCrash = false;
+            throw new Error("simulated SIGINT mid-Carbon spawn");
+          }
+          return {
+            status: 0,
+            stdout: JSON.stringify({ result: "Verified on Neon.\nVERDICT: CONVERGED\n" }),
+            stderr: "",
+          };
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+      },
+    });
+
+    assert.throws(
+      () =>
+        startRun(repo, {
+          runId: "f1-crash-persist",
+          goal: "Crash mid-Carbon",
+          specPath: specRel,
+          driver: "direct",
+          driverInstance: directDrv,
+          availableProviders: ["antigravity"],
+          skipGrill: true,
+          securityAudit: true,
+          liveCatalog: agyOnlyCatalog,
+          stepHandlers: {
+            scout: () => ({ ok: true }),
+            spec_write: () => ({ ok: true, specPath: specRel }),
+            council_draft: () => ({ ok: true, text: "Draft" }),
+            council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+          },
+        }),
+      /simulated SIGINT/
+    );
+
+    const persisted = loadRunState(repo, "f1-crash-persist");
+    assert.equal(
+      persisted.council.carbonSecurityRuns,
+      1,
+      "F1: carbonSecurityRuns MUST be persisted to state.json BEFORE invoking runDriverRole"
+    );
+
+    const resumed = resumeRun(repo, "f1-crash-persist", {
+      driverInstance: directDrv,
+      liveCatalog: agyOnlyCatalog,
+      stepHandlers: {
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(resumed.council.status, "converged", resumed.haltReason);
+    assert.deepEqual(
+      secModels,
+      ["gemini-4-carbon", "gemini-4-neon"],
+      "F1: resumeRun after crash MUST route to gemini-4-neon, NEVER a 2nd Carbon run"
+    );
+    assert.equal(resumed.council.carbonSecurityRuns, 1);
+  });
+
+  // (b) Orca async waiting_worker multi-resume enforces <= 1 Carbon run
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f1-orca/SPEC.md";
+    const specDir = path.join(repo, "docs/specs/f1-orca");
+    fs.mkdirSync(specDir, { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const secModels = [];
+    let seq = 0;
+    const orcaDrv = createDriver("orca", {
+      exec: (_cmd, args) => {
+        if (args[1] === "worker-start") {
+          seq += 1;
+          const model = args[args.indexOf("--model") + 1];
+          const prompt = args[args.indexOf("--spec") + 1] || "";
+          if (/Design Council Challenger/i.test(prompt)) {
+            fs.writeFileSync(path.join(specDir, "council-r1.md"), "VERDICT: CONVERGED\n", "utf8");
+          } else if (/T5 Security Specialist Audit/i.test(prompt)) {
+            secModels.push(model);
+            const m = prompt.match(/exact path `([^`]+)`/);
+            const outAbs = path.join(repo, m[1]);
+            if (secModels.length === 1) {
+              fs.writeFileSync(outAbs, "C1 [lib/auth.mjs:4]: risk\nVERDICT: CHALLENGE\n", "utf8");
+            } else {
+              fs.writeFileSync(outAbs, "Verified on Neon.\nVERDICT: CONVERGED\n", "utf8");
+            }
+          } else if (/Round 2 rebuttal/i.test(prompt)) {
+            fs.writeFileSync(path.join(specDir, "council-r2-rebuttal.md"), "C1: Accept — fixed.\n", "utf8");
+          }
+          return {
+            status: 0,
+            stdout: JSON.stringify({ ok: true, result: { dispatchId: `ctx_f1_${seq}`, workspace: `ws::${repo}`, state: "ready" } }),
+            stderr: "",
+          };
+        }
+        if (args[1] === "worker-show") {
+          return {
+            status: 0,
+            stdout: JSON.stringify({ ok: true, result: { dispatchId: args[3], state: "succeeded", status: "succeeded" } }),
+            stderr: "",
+          };
+        }
+        return { status: 0, stdout: JSON.stringify({ ok: true }), stderr: "" };
+      },
+    });
+
+    const stepHandlers = {
+      scout: () => ({ ok: true }),
+      spec_write: () => ({ ok: true, specPath: specRel }),
+      gate_spec: () => ({ ok: true }),
+      slice: () => ({ ok: true }),
+      gate_diff: () => ({ ok: true }),
+      review: () => ({ ok: true, findings: [] }),
+      gate_ship: () => ({ ok: true, prBody: "ok" }),
+    };
+
+    let state = startRun(repo, {
+      runId: "f1-orca-multi",
+      goal: "Orca waiting_worker Carbon cap",
+      specPath: specRel,
+      driver: "orca",
+      driverInstance: orcaDrv,
+      availableProviders: ["antigravity"],
+      skipGrill: true,
+      securityAudit: true,
+      wait: false,
+      liveCatalog: agyOnlyCatalog,
+      stepHandlers,
+    });
+
+    let sawWaitingSecurity = false;
+    for (let i = 0; i < 8 && state.status === "waiting_worker"; i += 1) {
+      if (state.activeWorker?.councilStep === "security" && secModels.length === 1) {
+        sawWaitingSecurity = true;
+        const onDisk = loadRunState(repo, "f1-orca-multi");
+        assert.equal(onDisk.council.carbonSecurityRuns, 1, "Orca waiting_worker must persist carbonSecurityRuns === 1");
+      }
+      state = resumeRun(repo, "f1-orca-multi", {
+        driverInstance: orcaDrv,
+        liveCatalog: agyOnlyCatalog,
+        stepHandlers,
+      });
+    }
+
+    assert.equal(sawWaitingSecurity, true, "must observe waiting_worker during security pass 1");
+    assert.equal(state.council.status, "converged", state.haltReason);
+    assert.deepEqual(secModels, ["gemini-4-carbon", "gemini-4-neon"]);
+    assert.equal(state.council.carbonSecurityRuns, 1);
+  });
+
+  // (c) Legacy state.json missing carbonSecurityRuns initializes cleanly and caps Pass 2 to gemini-4-neon
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f1-legacy/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f1-legacy"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const secModels = [];
+    const directDrv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const model = args[args.indexOf("--model") + 1];
+        const prompt = args.join(" ");
+        if (/T5 Security Specialist Audit/i.test(prompt)) {
+          secModels.push(model);
+          if (secModels.length === 1) {
+            return {
+              status: 0,
+              stdout: JSON.stringify({ result: "C1 [lib/sec.mjs:2]: gap\nVERDICT: CHALLENGE\n" }),
+              stderr: "",
+            };
+          }
+          return { status: 0, stdout: JSON.stringify({ result: "Fixed.\nVERDICT: CONVERGED\n" }), stderr: "" };
+        }
+        if (/Round 2 rebuttal/i.test(prompt)) {
+          return { status: 0, stdout: JSON.stringify({ result: "C1: Accept — patched.\n" }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+      },
+    });
+
+    const legacyState = {
+      runId: "f1-legacy-state",
+      goal: "Legacy state without carbonSecurityRuns",
+      specPath: specRel,
+      driver: "direct",
+      stage: "council",
+      status: "running",
+      maxRounds: 3,
+      round: 0,
+      nextFindingSeq: 1,
+      findings: [],
+      grillQuestions: [],
+      skipGrill: true,
+      availableProviders: ["antigravity"],
+      liveCatalog: agyOnlyCatalog,
+      council: {
+        enabled: true,
+        securityAudit: true,
+        status: "in_progress",
+        step: "security",
+        round: 1,
+        maxRounds: 2,
+        lead: { agent: "antigravity", provider: "antigravity", model: "gemini-4-neon", effort: "high", tier: 4 },
+        challenger: { agent: "antigravity", provider: "antigravity", model: "gemini-4-neon", effort: "high", tier: 4, freshContext: true },
+        crossProvider: false,
+        securityAdvisors: [{ agent: "antigravity", provider: "antigravity", model: "gemini-4-carbon", effort: "high", tier: 5, specialty: "security" }],
+        securityDone: false,
+        securityPendingReconfirm: false,
+        challenges: [],
+        unresolved: [],
+        openTradeOffs: [],
+        grillQuestions: [],
+        artifacts: [],
+      },
+      history: [],
+    };
+    saveRunState(repo, legacyState);
+
+    const done = resumeRun(repo, "f1-legacy-state", {
+      driverInstance: directDrv,
+      liveCatalog: agyOnlyCatalog,
+      stepHandlers: {
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(done.council.status, "converged", done.haltReason);
+    assert.deepEqual(secModels, ["gemini-4-carbon", "gemini-4-neon"]);
+    assert.equal(done.council.carbonSecurityRuns, 1);
+  });
+
+  // (d) claude:fable Pass 1 leaves carbonSecurityRuns === 0
+  withTempDir((repo) => {
+    const specRel = "docs/specs/f1-fable/SPEC.md";
+    fs.mkdirSync(path.join(repo, "docs/specs/f1-fable"), { recursive: true });
+    fs.writeFileSync(path.join(repo, specRel), "# SPEC\n", "utf8");
+    const secModels = [];
+    const directDrv = createDriver("direct", {
+      exec: (_cmd, args) => {
+        const model = args[args.indexOf("--model") + 1];
+        const prompt = args.join(" ");
+        if (/T5 Security Specialist Audit/i.test(prompt)) {
+          secModels.push(model);
+          return { status: 0, stdout: JSON.stringify({ result: "Clean.\nVERDICT: CONVERGED\n" }), stderr: "" };
+        }
+        return { status: 0, stdout: JSON.stringify({ result: "VERDICT: CONVERGED\n" }), stderr: "" };
+      },
+    });
+
+    const done = startRun(repo, {
+      runId: "f1-fable-zero",
+      goal: "Fable Pass 1 leaves carbonSecurityRuns at 0",
+      specPath: specRel,
+      driver: "direct",
+      driverInstance: directDrv,
+      skipGrill: true,
+      securityAudit: true,
+      liveCatalog: bothCatalog,
+      stepHandlers: {
+        scout: () => ({ ok: true }),
+        spec_write: () => ({ ok: true, specPath: specRel }),
+        council_draft: () => ({ ok: true, text: "Draft" }),
+        council_critique: () => ({ ok: true, text: "VERDICT: CONVERGED\n" }),
+        gate_spec: () => ({ ok: true }),
+        slice: () => ({ ok: true }),
+        gate_diff: () => ({ ok: true }),
+        review: () => ({ ok: true, findings: [] }),
+        gate_ship: () => ({ ok: true, prBody: "ok" }),
+      },
+    });
+    assert.equal(done.council.status, "converged", done.haltReason);
+    assert.deepEqual(secModels, ["claude-fable-5-2"]);
+    assert.equal(done.council.carbonSecurityRuns, 0);
   });
 });

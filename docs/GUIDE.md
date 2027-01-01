@@ -20,7 +20,7 @@
 
 ### 1.1 Routing theo 5 tier
 
-Áp dụng 5 tier theo `available ∩ allowed`. **`gemini-4-carbon`** là chuyên gia **Tier 5 Security / Adversarial Audit** (max effort `high`, cấm đặt vào Tier 1–3 hoặc fallback thường quy Tier 4). Khi hết quota, Tier 3 dùng Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Tier 4 dùng Neon (`high`) → Claude Opus (`high`) → Codex (`sol`/`astra`/latest live, `high`), kèm **Design Council 2 vòng** (`--council`). Mọi `worker-start` phải truyền `--model` và `--effort`. **Soft Cross-Model Review (`v3.0.0+`)**: ưu tiên reviewer khác provider/model với builder; nếu không khả dụng, fallback sạch về provider hiện tại trong context mới mà không hard-block. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
+Áp dụng 5 tier theo `available ∩ allowed`. Ở **Tier 5 Security / Adversarial Audit**, ưu tiên **`claude:fable · high` (`< 90%` weekly) ĐẦU TIÊN** trước fallback **`gemini-4-carbon · high`** (max effort `high`, tối đa `<= 1` run/PR, cấm đặt vào Tier 1–3 hoặc fallback thường quy Tier 4). Khi hết quota, Tier 3 dùng Helium (`medium`/`high`) → Claude `sonnet` (`high`) → Codex (`sol`/latest live, `high`). Tier 4 dùng Neon (`high`) → Claude Opus (`high`) → Codex (`sol`/`astra`/latest live, `high`), kèm **Design Council 2 vòng** (`--council`). Mọi `worker-start` phải truyền `--model` và `--effort`. **Soft Cross-Model Review (`v3.0.0+`)**: ưu tiên reviewer khác provider/model với builder; nếu không khả dụng, fallback sạch về provider hiện tại trong context mới mà không hard-block. Xem [bảng model của 3 provider](../skills/neon-teamwork/references/model-routing.md).
 
 | Tier | Vai trò | Antigravity | Claude | Codex |
 | --- | --- | --- | --- | --- |
